@@ -2,12 +2,13 @@ import os
 import sys
 from pathlib import Path
 
-import dj_database_url
 import sentry_sdk
 from celery.schedules import crontab
 
 from sentry_sdk.integrations.django import DjangoIntegration
 from sentry_sdk.integrations.celery import CeleryIntegration
+
+from ridehub.database_config import heroku_database
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -141,12 +142,7 @@ WSGI_APPLICATION = 'ridehub.wsgi.application'
 
 if IS_HEROKU_APP:
     DATABASES = {
-        "default": dj_database_url.config(
-            env="DATABASE_URL",
-            conn_max_age=600,
-            conn_health_checks=True,
-            ssl_require=True,
-        ),
+        "default": heroku_database(),
     }
 else:
     DATABASES = {
