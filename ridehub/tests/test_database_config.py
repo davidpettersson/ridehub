@@ -18,6 +18,14 @@ class HerokuDatabaseTests(TestCase):
         # Assert
         self.assertEqual(database['CONN_MAX_AGE'], 0)
 
+    def test_connections_are_health_checked(self):
+        # Act
+        with patch.dict(os.environ, {'DATABASE_URL': DATABASE_URL}, clear=True):
+            database = heroku_database()
+
+        # Assert
+        self.assertTrue(database['CONN_HEALTH_CHECKS'])
+
     def test_ssl_is_required(self):
         # Act
         with patch.dict(os.environ, {'DATABASE_URL': DATABASE_URL}, clear=True):

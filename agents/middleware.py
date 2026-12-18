@@ -8,6 +8,7 @@ from django.conf import settings
 from agents.models import AgentRequest
 from agents.services import AgentDetectionService
 from backoffice.services.request_service import RequestService
+from ridehub.database_connections import with_released_database_connections
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +66,7 @@ class AgentTrackingAsgiMiddleware:
         try:
             await self.app(scope, receive, capture_status)
         finally:
-            await sync_to_async(self._record)(scope, status['code'])
+            await sync_to_async(with_released_database_connections(self._record))(scope, status['code'])
 
     def _record(self, scope, status_code):
         try:
