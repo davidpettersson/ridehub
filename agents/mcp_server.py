@@ -10,6 +10,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from backoffice.services.agent_event_service import AgentEventService, AgentQueryError
+from ridehub.database_connections import with_released_database_connections
 
 MCP_PATH = '/mcp'
 
@@ -61,7 +62,7 @@ async def fetch_events(
 ) -> dict[str, Any]:
     service = AgentEventService(base_url_for(ctx))
     try:
-        return await sync_to_async(service.list_events)(start_date, end_date, query)
+        return await sync_to_async(with_released_database_connections(service.list_events))(start_date, end_date, query)
     except AgentQueryError as error:
         raise ToolError(str(error)) from error
 
@@ -73,7 +74,7 @@ async def fetch_event(
 ) -> dict[str, Any]:
     service = AgentEventService(base_url_for(ctx))
     try:
-        return await sync_to_async(service.event_detail)(event_id)
+        return await sync_to_async(with_released_database_connections(service.event_detail))(event_id)
     except AgentQueryError as error:
         raise ToolError(str(error)) from error
 

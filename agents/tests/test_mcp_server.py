@@ -1,5 +1,6 @@
 import json
 from datetime import timedelta
+from unittest.mock import patch
 
 from asgiref.sync import async_to_sync
 from django.test import TestCase, override_settings
@@ -151,6 +152,30 @@ class McpToolsTestCase(BaseMcpServerTestCase):
         self.assertIn('web browser', structured['advice'])
         self.assertEqual(json.loads(result['content'][0]['text']), structured)
 
+    def test_fetch_events_releases_database_connections(self):
+        # Arrange
+        self._create_event()
+
+        # Act
+        with patch('ridehub.database_connections.release_database_connections') as release:
+            result = self._call_tool('fetch_events', {})
+
+        # Assert
+        self.assertFalse(result['isError'])
+        self.assertEqual(release.call_count, 2)
+
+    def test_fetch_event_releases_database_connections(self):
+        # Arrange
+        event = self._create_event()
+
+        # Act
+        with patch('ridehub.database_connections.release_database_connections') as release:
+            result = self._call_tool('fetch_event', {'event_id': event.id})
+
+        # Assert
+        self.assertFalse(result['isError'])
+        self.assertEqual(release.call_count, 2)
+
     def test_fetch_events_reports_invalid_range_as_tool_error(self):
         # Act
         result = self._call_tool('fetch_events', {'start_date': '2027-02-01', 'end_date': '2027-01-01'})
@@ -234,6 +259,18 @@ class McpTrackingTestCase(BaseMcpServerTestCase):
         agent_request = AgentRequest.objects.get()
         self.assertEqual(agent_request.family, 'unknown')
         self.assertEqual(agent_request.kind, AgentRequest.Kind.PROBE)
+
+    def test_recording_releases_database_connections(self):
+        # Arrange
+        app = AgentTrackingAsgiMiddleware(build_mcp_app())
+
+        # Act
+        with patch('ridehub.database_connections.release_database_connections') as release:
+            self._rpc('tools/list', headers={'user-agent': 'Claude-User/1.0'}, app=app)
+
+        # Assert
+        self.assertEqual(release.call_count, 2)
+        self.assertEqual(AgentRequest.objects.count(), 1)
 
 
 HTTPS_SETTINGS = {
