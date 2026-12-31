@@ -6,6 +6,7 @@ from django.utils import timezone
 from django.utils.html import escape
 
 from backoffice.models import Event, Program, Registration, Ride, Route, SpeedRange
+from backoffice.tests.access import allow_managing_registrations
 
 
 class BaseManageTestCase(TestCase):
@@ -18,6 +19,7 @@ class BaseManageTestCase(TestCase):
         self.volunteer = User.objects.create_user(
             username='volunteer', email='volunteer@example.com', first_name='Vera', last_name='Volunteer',
             is_staff=True)
+        allow_managing_registrations(self.volunteer)
         self.client.force_login(self.volunteer)
 
     def _create_event(self, name='Sunday Ride', days=3, **fields):

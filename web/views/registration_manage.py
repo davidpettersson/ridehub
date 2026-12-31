@@ -1,3 +1,5 @@
+from functools import wraps
+
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest, HttpResponse
@@ -8,6 +10,7 @@ from django_tables2 import RequestConfig
 
 from audit.services import AuditService
 from backoffice.models import Event, Registration
+from backoffice.services.management_access_service import ManagementAccessService
 from backoffice.services.registration_service import (
     EventChangedError, EventClosedError, RegistrationDetail, RegistrationService,
 )
@@ -17,16 +20,21 @@ from web.forms import EVENT_CHANGED_MESSAGE, StaffRegistrationForm, bool_to_yes_
 from web.tables import RegistrationTable
 
 
-def _require_staff(user):
-    if not user.is_staff:
-        raise PermissionDenied
+def _registration_management(view):
+    @wraps(view)
+    def wrapper(request: HttpRequest, *args, **kwargs) -> HttpResponse:
+        access = ManagementAccessService()
+        if not access.can_manage(request.user):
+            raise PermissionDenied
+        if not access.can_manage_registrations(request.user):
+            return render(request, 'web/registrations/no_management_access.html', status=403)
+        return view(request, *args, **kwargs)
+
+    return never_cache(login_required(wrapper))
 
 
-@login_required
-@never_cache
+@_registration_management
 def event_registrations_manage(request: HttpRequest, event_id: int) -> HttpResponse:
-    _require_staff(request.user)
-
     event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
     if event.external_registration_url:
@@ -72,10 +80,8 @@ def event_registrations_manage(request: HttpRequest, event_id: int) -> HttpRespo
     return render(request, 'web/events/registrations_manage.html', context)
 
 
-@login_required
+@_registration_management
 def staff_registration_add(request: HttpRequest, event_id: int) -> HttpResponse:
-    _require_staff(request.user)
-
     event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
     if event.external_registration_url or event.cancelled:
@@ -136,10 +142,8 @@ def staff_registration_add(request: HttpRequest, event_id: int) -> HttpResponse:
     return render(request, 'web/events/registration_staff_form.html', context)
 
 
-@login_required
+@_registration_management
 def staff_registration_edit(request: HttpRequest, event_id: int, registration_id: int) -> HttpResponse:
-    _require_staff(request.user)
-
     event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
     if event.external_registration_url:
@@ -206,10 +210,8 @@ def staff_registration_edit(request: HttpRequest, event_id: int, registration_id
     return render(request, 'web/events/registration_staff_form.html', context)
 
 
-@login_required
+@_registration_management
 def staff_registration_withdraw(request: HttpRequest, event_id: int, registration_id: int) -> HttpResponse:
-    _require_staff(request.user)
-
     event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
     if event.external_registration_url:

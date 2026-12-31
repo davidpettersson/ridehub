@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en" class="h-100">
 {% load static %}
+{% load access_filters %}
 {% load gravatar %}
 {% load waffle_tags %}
 {% load nav_tags %}
@@ -66,7 +67,7 @@
                 <li><a class="dropdown-item" href="{% url 'profile' %}">
                   <i class="bi bi-person me-2"></i>Profile
                 </a></li>
-                {% if user.is_staff and user.get_all_permissions %}
+                {% if user|can_open_admin %}
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item" href="{% url 'admin:index' %}">
                   <i class="bi bi-gear me-2"></i>Admin
@@ -104,7 +105,7 @@
                 <li><a class="dropdown-item" href="{% url 'profile' %}">
                   <i class="bi bi-person me-2"></i>Profile
                 </a></li>
-                {% if user.is_staff and user.get_all_permissions %}
+                {% if user|can_open_admin %}
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item" href="{% url 'admin:index' %}">
                   <i class="bi bi-gear me-2"></i>Admin

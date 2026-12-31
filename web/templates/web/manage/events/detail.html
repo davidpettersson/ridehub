@@ -33,7 +33,7 @@
     <a href="{% url 'event_detail' event.id %}" class="btn btn-outline-primary btn-sm rounded-pill">
         <i class="bi bi-eye me-2"></i>Public page
     </a>
-    {% if shows_registrations and not event.external_registration_url %}
+    {% if can_manage_registrations and shows_registrations and not event.external_registration_url %}
     <a href="{% url 'event_registrations_manage' event.id %}" class="btn btn-outline-primary btn-sm rounded-pill">
         <i class="bi bi-people me-2"></i>Manage registrations
     </a>
@@ -170,6 +170,9 @@
                     <dt>Closes</dt>
                     <dd>{{ event.registration_closes_at|date:"D, M j, Y, g:i A"|default:"When the event starts" }}</dd>
                 </dl>
+                {% endif %}
+                {% if not can_manage_registrations %}
+                <div class="alert alert-warning mt-3 mb-0">{% include 'web/registrations/_no_management_access.html' %}</div>
                 {% endif %}
             </div>
         </section>

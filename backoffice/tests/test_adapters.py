@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 from allauth.account.adapter import get_adapter
 from django.contrib import messages
 from django.contrib.messages.storage.fallback import FallbackStorage
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import RequestFactory, TestCase
 from django.contrib.auth.models import User, Group
 from django.urls import reverse
 
@@ -28,7 +28,7 @@ class TestRideHubSocialAccountAdapterConfigureObcUser(TestCase):
         user.refresh_from_db()
         self.assertTrue(user.is_staff)
 
-    def test_configure_obc_user_adds_to_ride_administrators_group(self):
+    def test_configure_obc_user_leaves_groups_alone(self):
         user = User.objects.create_user(
             username='volunteer@ottawabicycleclub.ca',
             email='volunteer@ottawabicycleclub.ca',
@@ -38,7 +38,7 @@ class TestRideHubSocialAccountAdapterConfigureObcUser(TestCase):
 
         self.adapter._configure_obc_user(user)
 
-        self.assertTrue(user.groups.filter(name='Ride Administrators').exists())
+        self.assertFalse(user.groups.exists())
 
     def test_configure_obc_user_skips_non_obc_domain(self):
         user = User.objects.create_user(
@@ -66,9 +66,8 @@ class TestRideHubSocialAccountAdapterConfigureObcUser(TestCase):
 
         user.refresh_from_db()
         self.assertTrue(user.is_staff)
-        self.assertTrue(user.groups.filter(name='Ride Administrators').exists())
 
-    def test_configure_obc_user_idempotent_for_existing_group_member(self):
+    def test_configure_obc_user_keeps_existing_group_membership(self):
         user = User.objects.create_user(
             username='volunteer@ottawabicycleclub.ca',
             email='volunteer@ottawabicycleclub.ca',
@@ -113,23 +112,6 @@ class TestRideHubSocialAccountAdapterSessions(TestCase):
 
         # Assert
         self.assertEqual(self.client.get(reverse('profile')).status_code, 200)
-
-
-class TestRideHubSocialAccountAdapterConfigureObcUserMissingGroup(TestCase):
-    def setUp(self):
-        self.adapter = RideHubSocialAccountAdapter()
-
-    @override_settings(AZURE_AD_STAFF_GROUP='Nonexistent Group')
-    def test_configure_obc_user_raises_when_group_missing(self):
-        user = User.objects.create_user(
-            username='volunteer@ottawabicycleclub.ca',
-            email='volunteer@ottawabicycleclub.ca',
-            first_name='Test',
-            last_name='Volunteer'
-        )
-
-        with self.assertRaises(Group.DoesNotExist):
-            self.adapter._configure_obc_user(user)
 
 
 class TestRideHubSocialAccountAdapterPopulateUser(TestCase):

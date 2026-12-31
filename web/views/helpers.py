@@ -1,18 +1,23 @@
 import logging
 from datetime import timedelta
 
-from django.contrib.admin.views.decorators import staff_member_required
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
+from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse, HttpRequest
 from django.utils.timezone import now
 
 from backoffice.models import Registration
+from backoffice.services.management_access_service import ManagementAccessService
 
 logger = logging.getLogger(__name__)
 
 
-@staff_member_required
+@login_required
 def changes_email_addresses(request: HttpRequest) -> HttpResponse:
+    if not ManagementAccessService().can_manage_registrations(request.user):
+        raise PermissionDenied
+
     # Get all users with staff status
     staff_users = User.objects.filter(is_staff=True).values_list('email', flat=True)
 

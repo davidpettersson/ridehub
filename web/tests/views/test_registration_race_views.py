@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from backoffice.models import Event, Program, Registration
 from backoffice.services.user_service import UserService
+from backoffice.tests.access import allow_managing_registrations
 
 
 class EventChangesDuringSignUpTests(TestCase):
@@ -19,7 +20,8 @@ class EventChangesDuringSignUpTests(TestCase):
             registration_closes_at=starts_at, requires_emergency_contact=False, ride_leaders_wanted=False,
             requires_membership=False)
         self.rider = User.objects.create_user(username='rider', email='rider@example.com', first_name='Rider')
-        self.staff = User.objects.create_user(username='staff', email='staff@example.com', is_staff=True)
+        self.staff = allow_managing_registrations(
+            User.objects.create_user(username='staff', email='staff@example.com', is_staff=True))
         self.data = {
             'first_name': 'Rider', 'last_name': 'Example', 'email': 'rider@example.com', 'phone': '+16135550100'}
 

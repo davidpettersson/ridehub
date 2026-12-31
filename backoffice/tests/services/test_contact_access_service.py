@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from backoffice.models import Event, Program
 from backoffice.services.contact_access_service import ContactAccessService
+from backoffice.tests.access import allow_managing_registrations
 
 
 class ContactAccessServiceTestCase(TestCase):
@@ -35,7 +36,7 @@ class ContactAccessServiceTestCase(TestCase):
 
     def test_records_both_roles_for_staff_ride_leader(self):
         # Arrange
-        viewer = self._create_user(is_staff=True)
+        viewer = allow_managing_registrations(self._create_user(is_staff=True))
 
         # Act
         audit_event = self.service.log_emails_copied(
@@ -47,7 +48,7 @@ class ContactAccessServiceTestCase(TestCase):
 
     def test_records_staff_role_only_for_staff_who_do_not_lead(self):
         # Arrange
-        viewer = self._create_user(is_staff=True)
+        viewer = allow_managing_registrations(self._create_user(is_staff=True))
 
         # Act
         audit_event = self.service.log_contacts_viewed(

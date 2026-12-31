@@ -11,6 +11,7 @@ from django.core import mail
 
 from backoffice.models import Event, Program, UserProfile, Registration, Ride, Route, SpeedRange
 from backoffice.services.registration_service import VERIFICATION_TOKEN_SALT
+from backoffice.tests.access import allow_managing_registrations
 
 
 class RegistrationViewPhoneTests(TestCase):
@@ -1405,6 +1406,7 @@ class RegistrationVerifyViewTests(TestCase):
         staff = User.objects.create_user(
             username='staff@example.com', email='staff@example.com', is_staff=True
         )
+        allow_managing_registrations(staff)
         form_data = {
             'first_name': 'Verify', 'last_name': 'User',
             'email': 'verify@example.com', 'phone': '+16135550100',

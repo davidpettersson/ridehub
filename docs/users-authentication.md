@@ -60,8 +60,19 @@ Club board members and volunteers who have Microsoft 365 accounts can sign in di
 
 **Automatic permissions for @ottawabicycleclub.ca users**:
 - Automatically set as Django staff (`is_staff = True`)
-- Automatically added to the "Ride Administrators" group
-- This happens on every login, ensuring permissions stay in sync
+- Staff can use the management pages (`/manage`), but not see or change registrations
+- This happens on every login
+
+**Access to registrations**:
+- The permission "Can manage registrations" lets staff see and change riders' registrations
+- The "Ride Administrators" group has it. Admins decide who is in the group; signing in doesn't change it.
+  Taking someone out of the group works right away
+- Signing in with Microsoft used to add people to the group, and they stay in it until an admin removes them. Review its
+  members under Users in the admin, by filtering on the group
+- Rights in the Django admin are separate: someone who can view registrations there doesn't need this permission
+- Without the permission, staff see what any signed-in member sees. Ride leaders keep access to the
+  contact details for the rides they lead
+- `ManagementAccessService` holds these rules
 
 **Sessions end on promotion**:
 - When an account becomes staff for the first time, every session opened before that sign-in is ended
@@ -90,8 +101,8 @@ Traditional username/password authentication is available only through the Djang
 - Superuser accounts are created via `python manage.py createsuperuser`
 - These accounts use Django's built-in password authentication
 - Only used for administrative access, not for the main application
-- The "Admin" link is in the account menu, for staff who hold at least one permission. Volunteers use the
-  management pages at `/manage`, which "Manage" in the menu and the buttons on event pages open
+- The "Admin" link is in the account menu, for staff who hold a permission other than "Can manage
+  registrations". Volunteers use the management pages at `/manage`, which "Manage" in the menu and the buttons on event pages open
 
 ## Email Verification at Event Registration
 

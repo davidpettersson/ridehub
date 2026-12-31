@@ -1,6 +1,6 @@
 # Rider data access trail
 
-Ride leaders and staff can view rider contact details. Each view is recorded as an
+Ride leaders, and staff with the permission "Can manage registrations", can view rider contact details. Each view is recorded as an
 `AuditEvent`, visible in the admin under Audit events.
 
 | Action | Recorded when |
@@ -12,7 +12,7 @@ Ride leaders and staff can view rider contact details. Each view is recorded as 
 
 Besides who, when and which event, `details` holds:
 
-- `roles`: whether the viewer was a `ride_leader` for the event, `staff`, or both, at that moment
+- `roles`: whether the viewer was a `ride_leader` for the event, `staff` with that permission, or both, at that moment
 - `fields`: which kinds of data were shown
 - `registration_ids`: whose data was shown, after any filters the viewer applied
 
