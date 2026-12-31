@@ -171,16 +171,29 @@ class RegistrationHistoryServiceTests(TestCase):
             reverse('admin:backoffice_registration_change', args=[self.registration.pk]), {
                 'user': self.rider.pk, 'event': self.event.pk, 'ride': self.ride.pk,
                 'speed_range_preference': self.speed_range.pk, 'ride_leader_preference': 'n',
-                'first_time_attendee': 'na', 'first_name': 'Rae', 'last_name': 'Rider',
+                'first_time_attendee': 'na', 'first_name': 'Raewyn', 'last_name': 'Rider',
                 'email': 'rider@example.com', 'phone': '+16135550100',
             })
 
         # Assert
         self.assertEqual(response.status_code, 302)
         self.assertEqual(self._history()[:2], [
-            ('Changed ride from “Short” to “Long”', admin),
+            ('Changed first name, ride from “Short” to “Long”', admin),
             ('Changed ride from “Long” to “Short”', self.staff),
         ])
+        self.assertEqual(Registration.objects.get(pk=self.registration.pk).name, 'Raewyn Rider')
+
+    def test_old_details_that_would_be_refused_today_can_be_corrected(self):
+        # Arrange
+        Registration.objects.filter(pk=self.registration.pk).update(first_name='', phone='12')
+
+        # Act
+        RegistrationService().staff_update_registration(
+            Registration.objects.get(pk=self.registration.pk), self.staff,
+            first_name='Rae', phone='+16135550100')
+
+        # Assert
+        self.assertEqual(self._history()[0], ('Changed first name, phone', self.staff))
 
     def test_a_pending_rider_who_signs_up_again_is_credited_for_the_change(self):
         # Arrange

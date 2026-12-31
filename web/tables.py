@@ -10,6 +10,13 @@ from web.templatetags.phone_filters import national_phone, phone_uri
 HIDDEN_PLACEHOLDER = mark_safe('<span class="small text-muted fst-italic">(hidden)</span>')
 
 
+def phone_link(value):
+    uri = phone_uri(value)
+    if not uri:
+        return format_html('<span class="small text-muted">{}</span>', value)
+    return format_html('<a href="tel:{}" class="small text-primary">{}</a>', uri, national_phone(value))
+
+
 class RegistrationTable(tables.Table):
     name = tables.Column(order_by=('last_name', 'first_name'))
     email = tables.Column()
@@ -96,9 +103,7 @@ class RegistrationTable(tables.Table):
     def render_emergency_contact_phone(self, value):
         if not self.emergency_contacts_shown:
             return HIDDEN_PLACEHOLDER
-        return format_html(
-            '<a href="tel:{}" class="small text-primary">{}</a>', phone_uri(value), national_phone(value)
-        )
+        return phone_link(value)
 
 
 class PublicRegistrationTable(tables.Table):
@@ -182,10 +187,7 @@ class PublicRegistrationTable(tables.Table):
     def render_phone(self, value):
         if self.contacts_hidden:
             return HIDDEN_PLACEHOLDER
-        formatted = national_phone(value)
-        return format_html(
-            '<a href="tel:{}" class="small text-primary">{}</a>', value, formatted
-        )
+        return phone_link(value)
 
     def render_emergency_contact_name(self, value):
         if self.contacts_hidden:
@@ -195,7 +197,4 @@ class PublicRegistrationTable(tables.Table):
     def render_emergency_contact_phone(self, value):
         if self.contacts_hidden:
             return HIDDEN_PLACEHOLDER
-        formatted = national_phone(value)
-        return format_html(
-            '<a href="tel:{}" class="small text-primary">{}</a>', value, formatted
-        )
+        return phone_link(value)

@@ -196,6 +196,8 @@ class RegistrationAdmin(AuditedAdminMixin, admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         if change:
             RegistrationService().record_unsaved_changes(obj, request.user)
+        if {'first_name', 'last_name'} & set(form.changed_data):
+            obj.name = f'{obj.first_name} {obj.last_name}'
         super().save_model(request, obj, form, change)
 
     def get_deleted_objects(self, objs, request):

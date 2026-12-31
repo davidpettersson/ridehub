@@ -83,6 +83,28 @@ class EmergencyContactsOnManagePageTests(BaseContactsTestCase):
         self.assertContains(response, 'href="tel:+16135550188"')
         self.assertContains(response, 'Emergency contacts are shown next to each name.')
 
+    def test_a_contact_without_a_number_is_plain_text(self):
+        # Arrange
+        Registration.objects.update(emergency_contact_phone='n/a')
+
+        # Act
+        response = self.client.post(self.manage_url)
+
+        # Assert
+        self.assertContains(response, 'n/a')
+        self.assertNotContains(response, 'href="tel:"')
+
+    def test_phone_links_on_the_riders_page_use_a_dialable_number(self):
+        # Arrange
+        Registration.objects.update(emergency_contact_phone='(613) 555-0188')
+
+        # Act
+        response = self.client.get(reverse('event_registrations_print', args=[self.event.id]))
+
+        # Assert
+        self.assertContains(response, 'href="tel:+16135550188"')
+        self.assertContains(response, 'href="tel:+16135550100"')
+
     def test_browsers_keep_no_copy_of_pages_with_contacts(self):
         # Arrange
         pages = [
