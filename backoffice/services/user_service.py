@@ -1,11 +1,16 @@
+import logging
 from dataclasses import dataclass
+from secrets import token_hex
 
 from django.contrib.auth.models import User
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from returns.maybe import Maybe, Some, Nothing
 
 from backoffice.models import UserProfile
 from backoffice.utils import ensure, lower_email
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -35,14 +40,27 @@ class UserService(object):
 
     def find_by_email(self, email: str) -> Maybe[User]:
         lowercase_email = lower_email(email)
-        users = User.objects.filter(email=lowercase_email)
-        ensure(users.count() <= 1, "zero or one users for a given email")
-
-        if users.count() == 1:
-            user = users.first()
-            return Some(user)
-        else:
+        if not lowercase_email:
             return Nothing
+
+        users = [
+            user for user in User.objects.filter(email__iexact=lowercase_email)
+            if lower_email(user.email) == lowercase_email
+        ]
+        if not users:
+            return Nothing
+        if len(users) > 1:
+            logger.warning("Users %s share an email address", sorted(user.id for user in users))
+        return Some(min(users, key=lambda user: (not user.is_active, user.email != lowercase_email, user.id)))
+
+    def lowercase_email(self, user: User) -> None:
+        lowercase_email = lower_email(user.email) or ''
+        if user.email == lowercase_email:
+            return
+        if User.objects.filter(email=lowercase_email).exclude(pk=user.pk).exists():
+            logger.warning("User %s keeps capitals in the email because another account uses it", user.pk)
+            return
+        user.email = lowercase_email
 
     def _apply_user_detail(self, user: User, user_detail: UserDetail) -> None:
         if not user.is_staff and user.has_usable_password():
@@ -59,7 +77,24 @@ class UserService(object):
             user.profile.emergency_contact_phone = user_detail.emergency_contact_phone
         user.profile.save()
 
-    def find_by_email_or_create(self, user_detail: UserDetail, update_existing: bool = False) -> User:
+    def _find_or_create_account(self, email: str) -> tuple[User, bool]:
+        try:
+            with transaction.atomic():
+                return User.objects.create_user(username=email, email=email), True
+        except IntegrityError:
+            match self.find_by_email(email):
+                case Some(user):
+                    return user, False
+                case _:
+                    return User.objects.create_user(username=f'{email}-{token_hex(4)}', email=email), True
+
+    def find_by_email_or_create(self, user_detail: UserDetail, update_existing: bool = False,
+                                own_account: User | None = None) -> User:
+        if own_account is not None:
+            user = User.objects.get(pk=own_account.pk)
+            self._apply_user_detail(user, user_detail)
+            return user
+
         lowercase_email = lower_email(user_detail.email)
 
         match self.find_by_email(lowercase_email):
@@ -68,10 +103,7 @@ class UserService(object):
                     self._apply_user_detail(user, user_detail)
                 return user
             case _:
-                user = User.objects.create_user(
-                    username=lowercase_email,
-                    email=lowercase_email,
-                )
-                user.set_unusable_password()
-                self._apply_user_detail(user, user_detail)
+                user, created = self._find_or_create_account(lowercase_email)
+                if created or update_existing:
+                    self._apply_user_detail(user, user_detail)
                 return user

@@ -1,7 +1,6 @@
 import logging
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.contrib.auth import logout
 from django.contrib.auth.models import User
 from django.shortcuts import render, redirect
@@ -12,6 +11,7 @@ from sesame.views import LoginView as SesameLoginView
 
 from backoffice.services.email_service import EmailService
 from backoffice.services.rate_limit_service import LOGIN_LINK_PER_ADDRESS, LOGIN_LINK_PER_EMAIL
+from backoffice.services.user_service import UserService
 from web.forms import EmailLoginForm
 from backoffice.utils import lower_email
 from web.rate_limiting import limit_requests
@@ -28,11 +28,7 @@ class LoginFormView(FormView):
         return super().get_context_data(next_url=safe_redirect_target(self.request), **kwargs)
 
     def _get_user(self, email: str) -> User | None:
-        User = get_user_model()
-        try:
-            return User.objects.get(email=email)
-        except User.DoesNotExist:
-            return None
+        return UserService().find_by_email(email).value_or(None)
 
     def _base_url(self) -> str:
         protocol = 'https' if getattr(settings, 'SECURE_SSL_REDIRECT', False) else 'http'

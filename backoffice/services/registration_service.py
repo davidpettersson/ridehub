@@ -311,12 +311,13 @@ class RegistrationService:
     def register(self, user_detail: UserDetail, registration_detail: RegistrationDetail, event: Event,
                  request_detail: RequestDetail | None = None,
                  acting_user: User | None = None) -> RegistrationResult:
-        update_existing = (
+        registers_own_account = (
             acting_user is not None
             and acting_user.is_authenticated
             and lower_email(acting_user.email) == lower_email(user_detail.email)
         )
-        user = self.user_service.find_by_email_or_create(user_detail, update_existing=update_existing)
+        user = self.user_service.find_by_email_or_create(
+            user_detail, own_account=acting_user if registers_own_account else None)
 
         with transaction.atomic():
             current = Event.objects.select_for_update().get(pk=event.pk)
