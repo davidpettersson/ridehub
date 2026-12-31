@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError
 from django.db import models
 
 
@@ -20,6 +21,7 @@ class AuditEvent(models.Model):
     target_object_id = models.PositiveIntegerField(null=True, blank=True)
     target = GenericForeignKey('target_content_type', 'target_object_id')
     target_repr = models.CharField(max_length=255, blank=True)
+    details = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -29,6 +31,11 @@ class AuditEvent(models.Model):
             models.Index(fields=['actor']),
             models.Index(fields=['created_at']),
         ]
+
+    def clean(self):
+        super().clean()
+        if not isinstance(self.details, dict):
+            raise ValidationError({'details': 'Details must be an object.'})
 
     def __str__(self):
         if self.target_repr:

@@ -1,4 +1,5 @@
 ﻿from datetime import timedelta, datetime, date
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import Permission, User
@@ -576,6 +577,19 @@ class EventEmergencyContactsViewTests(BaseEventViewTestCase):
         # Assert
         self.assertIn('no-store', response['Cache-Control'])
 
+    def test_ride_leader_reveal_records_only_filtered_riders(self):
+        # Arrange
+        self.client.login(username='leader_user', password='password123')
+
+        # Act
+        self.client.get(f'{self.url}?ride_leader_preference=n', HTTP_HX_REQUEST='true')
+
+        # Assert
+        details = AuditEvent.objects.get().details
+        self.assertEqual(details['roles'], ['ride_leader'])
+        self.assertEqual(details['fields'], ['email', 'phone', 'emergency_contact_name', 'emergency_contact_phone'])
+        self.assertEqual(details['registration_ids'], [self.regular_registration.id])
+
 
 class EventRegistrationsPrintViewTests(BaseEventViewTestCase):
 
@@ -728,6 +742,19 @@ class EventRegistrationsPrintViewTests(BaseEventViewTestCase):
         # Assert
         self.assertNotContains(response, 'Print contact details')
 
+    def test_ride_leader_view_records_which_data_was_shown(self):
+        # Arrange
+        self.client.login(username='leader_user', password='password123')
+
+        # Act
+        self.client.get(self.url)
+
+        # Assert
+        details = AuditEvent.objects.get().details
+        self.assertEqual(details['roles'], ['ride_leader'])
+        self.assertEqual(details['fields'], ['email', 'phone', 'emergency_contact_name', 'emergency_contact_phone'])
+        self.assertEqual(details['registration_ids'], sorted([self.regular_registration.id, self.leader_registration.id]))
+
 
 class EventEmailsViewTests(BaseEventViewTestCase):
 
@@ -797,6 +824,33 @@ class EventEmailsViewTests(BaseEventViewTestCase):
         # Assert
         self.assertEqual(response.status_code, 302)
         self.assertIn('/login', response.url)
+
+    def test_copied_emails_record_whose_addresses_were_shared(self):
+        # Arrange
+        self.client.login(username='leader_user', password='password123')
+
+        # Act
+        self.client.get(self.url, {'type': 'leaders'})
+
+        # Assert
+        self.assertEqual(AuditEvent.objects.get().details, {
+            'roles': ['ride_leader'],
+            'fields': ['email'],
+            'registration_ids': [self.leader_registration.id],
+        })
+
+    def test_no_emails_are_returned_when_recording_fails(self):
+        # Arrange
+        self.client.login(username='leader_user', password='password123')
+        self.client.raise_request_exception = False
+
+        # Act
+        with patch('audit.services.AuditEvent.objects.create', side_effect=RuntimeError):
+            response = self.client.get(self.url)
+
+        # Assert
+        self.assertEqual(response.status_code, 500)
+        self.assertNotIn('regular@example.com', response.content.decode())
 
     def test_roster_page_contains_no_email_addresses_for_staff(self):
         # Arrange
@@ -1915,5 +1969,3 @@ class UpcomingViewQueryCountTests(TestCase):
         # Assert
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, '2 registered')
-
-
