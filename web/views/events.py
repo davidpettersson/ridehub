@@ -129,7 +129,7 @@ def _finalize_rides_data(rides_data):
 
 
 def _get_rides_with_riders_for_event(event_id: int, viewer) -> dict:
-    event = get_object_or_404(Event, id=event_id)
+    event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
     registrations = list(Registration.objects.filter(
         event_id=event_id,
@@ -164,12 +164,7 @@ def events_redirect(request: HttpRequest) -> HttpResponseRedirect:
 
 
 def event_detail(request: HttpRequest, event_id: int) -> HttpResponse:
-    event = get_object_or_404(
-        Event,
-        id=event_id)
-
-    if event.archived:
-        return render(request, 'web/events/archived.html', {'event': event})
+    event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
     if _registrations_visible(event, request.user):
         rides = _get_rides_with_riders_for_event(event_id, request.user)
@@ -226,7 +221,7 @@ def _forecast_rows(forecasts) -> list[tuple]:
 
 
 def event_forecasts(request: HttpRequest, event_id: int) -> HttpResponse:
-    event = get_object_or_404(Event, id=event_id)
+    event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
     forecast_rows = _forecast_rows(EventService().fetch_forecast_history(event))
 
@@ -366,7 +361,7 @@ def _log_contacts_viewed(request, event, action, context):
 
 
 def event_registrations(request: HttpRequest, event_id: int) -> HttpResponse:
-    event = get_object_or_404(Event, id=event_id)
+    event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
     if not _registrations_visible(event, request.user):
         context = {
@@ -388,7 +383,7 @@ def event_registrations(request: HttpRequest, event_id: int) -> HttpResponse:
 @login_required
 @never_cache
 def event_emergency_contacts(request: HttpRequest, event_id: int) -> HttpResponse:
-    event = get_object_or_404(Event, id=event_id)
+    event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
     if not _registrations_visible(event, request.user):
         return redirect('riders_list', event_id=event_id)
@@ -408,7 +403,7 @@ def event_emergency_contacts(request: HttpRequest, event_id: int) -> HttpRespons
 @login_required
 @never_cache
 def event_registrations_print(request: HttpRequest, event_id: int) -> HttpResponse:
-    event = get_object_or_404(Event, id=event_id)
+    event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
     if not _registrations_visible(event, request.user):
         return redirect('riders_list', event_id=event_id)
@@ -425,7 +420,7 @@ def event_registrations_print(request: HttpRequest, event_id: int) -> HttpRespon
 @login_required
 @never_cache
 def event_emails(request: HttpRequest, event_id: int) -> HttpResponse:
-    event = get_object_or_404(Event, id=event_id)
+    event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
     is_ride_leader = _is_confirmed_ride_leader(event_id, request.user)
     if not is_ride_leader and not request.user.is_staff:

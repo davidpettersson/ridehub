@@ -879,7 +879,7 @@ class RegistrationCreateErrorCaseTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn(b'Event is cancelled', response.content)
 
-    def test_registration_returns_400_for_archived_event(self):
+    def test_registration_returns_404_for_archived_event(self):
         event = Event.objects.create(
             name="Archived Event",
             program=self.program,
@@ -891,8 +891,7 @@ class RegistrationCreateErrorCaseTests(TestCase):
 
         response = self.client.get(reverse('registration_create', args=[event.id]))
 
-        self.assertEqual(response.status_code, 400)
-        self.assertIn(b'Event is archived', response.content)
+        self.assertEqual(response.status_code, 404)
 
     def test_registration_returns_400_when_registration_closed(self):
         event = Event.objects.create(

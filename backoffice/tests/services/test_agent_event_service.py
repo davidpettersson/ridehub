@@ -289,20 +289,13 @@ class EventDetailTestCase(BaseAgentEventServiceTestCase):
         self.assertIsNone(detail['rides'][0]['participants'])
         self.assertEqual(detail['registration']['status'], 'closed')
 
-    def test_archived_event_returns_minimal_information(self):
+    def test_archived_event_is_not_found(self):
         # Arrange
         event = self._create_event(state=Event.STATE_ARCHIVED)
 
-        # Act
-        detail = self.service.event_detail(event.id)
-
-        # Assert
-        self.assertEqual(detail, {
-            'id': event.id,
-            'state': 'archived',
-            'message': 'This event has been archived and is no longer available.',
-            'upcoming_url': f'{BASE_URL}/upcoming',
-        })
+        # Act / Assert
+        with self.assertRaisesMessage(AgentQueryError, f'No event with id {event.id} was found.'):
+            self.service.event_detail(event.id)
 
     def test_draft_event_is_not_found(self):
         # Arrange

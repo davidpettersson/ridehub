@@ -72,6 +72,8 @@ class EventAdmin(AuditedAdminMixin, SortableAdminBase, admin.ModelAdmin):
         return obj.confirmed_registration_count
 
     def links(self, obj):
+        if obj.archived:
+            return '–'
         public_url = reverse('event_detail', args=[obj.id])
         manage_url = reverse('event_registrations_manage', args=[obj.id])
         return format_html('<a href="{}">Public event page</a>, <a href="{}">Manage registrations</a>', public_url,

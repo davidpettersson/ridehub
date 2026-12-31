@@ -12,13 +12,12 @@ The Event model has five possible states, defined as class constants (e.g., `Eve
 | `announced` | Event is visible but not open for registration | Yes             | Full page               | Closed       |
 | `live`      | Event is live and accepting registrations      | Yes             | Full page               | Open         |
 | `cancelled` | Event has been cancelled                       | Yes             | Full page               | Closed       |
-| `archived`  | Event has been removed/deleted                 | No              | "Archived" message only | Closed       |
+| `archived`  | Event has been removed/deleted                 | No              | Not found (404)         | Closed       |
 
 "Listed publicly" covers the upcoming-events list and the calendar. The public detail URL stays
-resolvable in every state — it is never a 404 — so a `draft` or `archived` event is still reachable
-by anyone holding its link. For `draft` that link is the full page, which is what makes sharing a
-work-in-progress event with a colleague possible. For `archived` the URL resolves to a short
-"this event has been archived" message that exposes nothing about the event, not even its name.
+resolvable in every state except `archived`. A `draft` event is reachable by anyone holding its link,
+which is what makes sharing a work-in-progress event with a colleague possible. An `archived` event is
+a 404 for everyone, exactly like an event that never existed.
 
 ## Computed Properties
 
@@ -75,9 +74,12 @@ Archival is a permanent administrative cleanup step, not a member-facing one:
 
 - Archived events are excluded from public event listings and the calendar.
   `EventService.fetch_events` excludes them by default.
-- The public event detail page for an archived event renders `web/events/archived.html`, a short
-  message stating the event has been archived. It shows neither the event name nor the archival
-  reason, so the URL leaks nothing to whoever still holds it.
+- Every page of an archived event returns 404, for visitors, members, ride leaders and staff alike.
+  This includes the riders list, contacts, emails, forecasts and registration management. Views look
+  events up through `Event.objects.not_archived()`; use it for any new event page.
+- Registrations for an archived event can't be edited, withdrawn or verified from an old link. They
+  don't appear in members' past events, ride counts, the yearly review, the agent tools or the
+  unconfirmed registrations alert.
 - Archiving is irreversible. There is no transition out of `archived`, and re-archiving an already
   archived event is reported back to the admin as a no-op rather than an error.
 - `archived_at` records when it happened; `archival_reason` records why. Both are read-only in the
