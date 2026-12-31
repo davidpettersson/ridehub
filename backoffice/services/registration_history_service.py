@@ -38,6 +38,10 @@ class RegistrationHistoryService:
         if added:
             return [RegistrationHistoryEntry(added.created_at, 'Added by staff', added.actor)]
 
+        if registration.legacy:
+            signed_up_at = registration.confirmed_at or registration.submitted_at
+            return [RegistrationHistoryEntry(signed_up_at, 'Signed up')]
+
         entries = [RegistrationHistoryEntry(registration.submitted_at, 'Signed up')]
         if registration.confirmed_at:
             entries.append(RegistrationHistoryEntry(registration.confirmed_at, 'Confirmed'))

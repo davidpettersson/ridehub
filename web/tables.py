@@ -4,7 +4,7 @@ from django.utils.safestring import mark_safe
 
 from backoffice.models import Registration
 from web.templatetags.name_filters import styled_name
-from web.templatetags.phone_filters import national_phone
+from web.templatetags.phone_filters import national_phone, phone_uri
 
 
 HIDDEN_PLACEHOLDER = mark_safe('<span class="small text-muted fst-italic">(hidden)</span>')
@@ -41,6 +41,8 @@ class RegistrationTable(tables.Table):
 
     def __init__(self, *args, emergency_contacts_shown=False, **kwargs):
         self.emergency_contacts_shown = emergency_contacts_shown
+        if emergency_contacts_shown:
+            kwargs['sequence'] = ('name', 'emergency_contact_name', 'emergency_contact_phone', '...')
         super().__init__(*args, **kwargs)
 
     def render_name(self, value, record):
@@ -94,8 +96,9 @@ class RegistrationTable(tables.Table):
     def render_emergency_contact_phone(self, value):
         if not self.emergency_contacts_shown:
             return HIDDEN_PLACEHOLDER
-        formatted = national_phone(value)
-        return format_html('<span class="small text-muted">{}</span>', formatted)
+        return format_html(
+            '<a href="tel:{}" class="small text-primary">{}</a>', phone_uri(value), national_phone(value)
+        )
 
 
 class PublicRegistrationTable(tables.Table):

@@ -7,6 +7,7 @@ from django.utils.html import format_html
 from audit.context import actor
 from backoffice.actions import archive_event, cancel_event, duplicate_event, reschedule_event
 from backoffice.models import Forecast, Ride, Route, Event, EventNotification, Program, SpeedRange, Registration, RegistrationSnapshot, Announcement, UserProfile, UserMembershipNumber
+from backoffice.services.registration_service import RegistrationService
 from .forms import EventAdminForm, RideAdminForm
 
 
@@ -191,6 +192,11 @@ class RegistrationAdmin(AuditedAdminMixin, admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+    def save_model(self, request, obj, form, change):
+        if change:
+            RegistrationService().record_unsaved_changes(obj, request.user)
+        super().save_model(request, obj, form, change)
 
     def get_deleted_objects(self, objs, request):
         to_delete, model_count, perms_needed, protected = super().get_deleted_objects(objs, request)

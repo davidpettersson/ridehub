@@ -67,15 +67,15 @@ def event_registrations_manage(request: HttpRequest, event_id: int) -> HttpRespo
     shown = registration_filter.qs
     has_emergency_contacts = shown.exclude(emergency_contact_name='', emergency_contact_phone='').exists()
     emergency_contacts_shown = request.method == 'POST' and has_emergency_contacts
-    shown_ids = [registration.id for registration in shown]
-    contact_access = ContactAccessService()
-    contact_access.log_registrations_listed(request.user, event, shown_ids)
-    if emergency_contacts_shown:
-        contact_access.log_emergency_contacts_shown(request.user, event, shown_ids)
-
     table = RegistrationTable(
         shown, exclude=exclude_columns, emergency_contacts_shown=emergency_contacts_shown)
     RequestConfig(request, paginate=False).configure(table)
+
+    listed_ids = [row.record.id for row in table.rows]
+    contact_access = ContactAccessService()
+    contact_access.log_registrations_listed(request.user, event, listed_ids)
+    if emergency_contacts_shown:
+        contact_access.log_emergency_contacts_shown(request.user, event, listed_ids)
 
     context = {
         'event': event,
@@ -83,6 +83,7 @@ def event_registrations_manage(request: HttpRequest, event_id: int) -> HttpRespo
         'filter': registration_filter,
         'filter_clear_url': reverse('event_registrations_manage', args=[event_id]),
         'registrations_available': True,
+        'emergency_contacts_shown': emergency_contacts_shown,
         'can_show_emergency_contacts': has_emergency_contacts and not emergency_contacts_shown,
         'withdrawn': Registration.objects.filter(
             event=event, state=Registration.STATE_WITHDRAWN).order_by('-withdrawn_at', '-id'),

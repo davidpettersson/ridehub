@@ -1,7 +1,7 @@
 from django.urls import reverse
 
 from audit.models import AuditEvent
-from backoffice.models import Registration
+from backoffice.models import Event, Registration
 from backoffice.services.contact_access_service import ContactAccessService
 from backoffice.services.registration_service import RegistrationService
 from web.tests.views.test_registration_manage_views import BaseManageTestCase
@@ -59,8 +59,9 @@ class EmergencyContactsOnManagePageTests(BaseContactsTestCase):
         # Assert
         self.assertContains(response, 'Eve Emergency')
         self.assertNotContains(response, 'Other Contact')
-        entry = AuditEvent.objects.get(action='emergency_contacts_revealed')
-        self.assertEqual(entry.details['registration_ids'], [self.registration.id])
+        for action in ('emergency_contacts_revealed', 'registration_management_viewed'):
+            entry = AuditEvent.objects.get(action=action)
+            self.assertEqual(entry.details['registration_ids'], [self.registration.id])
 
     def test_opening_the_page_with_a_link_never_shows_contacts(self):
         # Act
@@ -68,6 +69,34 @@ class EmergencyContactsOnManagePageTests(BaseContactsTestCase):
 
         # Assert
         self.assertNotContains(response, 'Eve Emergency')
+        self.assertFalse(response.context['table'].columns['emergency_contact_name'].orderable)
+        self.assertFalse(response.context['table'].columns['emergency_contact_phone'].orderable)
+
+    def test_shown_contacts_are_next_to_the_name_and_can_be_called(self):
+        # Act
+        response = self.client.post(self.manage_url)
+
+        # Assert
+        self.assertEqual(
+            [column.name for column in response.context['table'].columns][:3],
+            ['name', 'emergency_contact_name', 'emergency_contact_phone'])
+        self.assertContains(response, 'href="tel:+16135550188"')
+        self.assertContains(response, 'Emergency contacts are shown next to each name.')
+
+    def test_browsers_keep_no_copy_of_pages_with_contacts(self):
+        # Arrange
+        pages = [
+            self.manage_url,
+            reverse('staff_registration_edit', args=[self.event.id, self.registration.id]),
+            reverse('riders_list', args=[self.event.id]),
+            reverse('event_registrations_print', args=[self.event.id]),
+        ]
+
+        # Act & Assert
+        for page in pages:
+            with self.subTest(page):
+                self.assertContains(self.client.get(page), 'hx-history="false"')
+        self.assertContains(self.client.get(self.manage_url), '<form method="post" hx-boost="false">')
 
     def test_no_button_when_nobody_gave_a_contact(self):
         # Arrange
@@ -128,6 +157,8 @@ class ContactAuditTests(BaseContactsTestCase):
         self.assertEqual(response.status_code, 200)
         entry = AuditEvent.objects.get()
         self.assertEqual(entry.action, 'registration_opened')
+        self.assertEqual(
+            entry.details['fields'], ['email', 'phone', 'emergency_contact_name', 'emergency_contact_phone'])
         self.assertEqual(entry.details['registration_ids'], [self.registration.id])
 
     def test_staff_who_lead_a_ride_are_recorded_in_both_roles(self):
@@ -143,6 +174,28 @@ class ContactAuditTests(BaseContactsTestCase):
         self.assertTrue(ContactAccessService().is_ride_leader(self.event.id, self.staff_user))
         self.assertEqual(AuditEvent.objects.get().details['roles'], ['ride_leader', 'staff'])
 
+    def test_only_confirmed_ride_leaders_of_the_event_count_as_ride_leaders(self):
+        # Arrange
+        Registration.objects.filter(pk=self.registration.pk).update(
+            ride_leader_preference=Registration.RideLeaderPreference.YES)
+        service = ContactAccessService()
+        riders_url = reverse('event_registrations_print', args=[self.event.id])
+        self.client.force_login(self.regular_user)
+        allowed_while_confirmed = service.is_ride_leader(self.event.id, self.regular_user)
+
+        for state in (Registration.STATE_WITHDRAWN, Registration.STATE_UNVERIFIED, Registration.STATE_SUBMITTED):
+            with self.subTest(state):
+                Registration.objects.filter(pk=self.registration.pk).update(state=state)
+
+                # Act
+                response = self.client.get(riders_url)
+
+                # Assert
+                self.assertTrue(allowed_while_confirmed)
+                self.assertFalse(service.is_ride_leader(self.event.id, self.regular_user))
+                self.assertEqual(response.status_code, 403)
+        self.assertFalse(service.is_ride_leader(self.event.id + 1, self.regular_user))
+
 
 class WithdrawnRidersTests(BaseContactsTestCase):
     def test_withdrawn_riders_are_listed_without_contact_details(self):
@@ -157,6 +210,33 @@ class WithdrawnRidersTests(BaseContactsTestCase):
         self.assertContains(response, 'Regular User')
         self.assertContains(response, self.history_url)
         self.assertNotContains(response, 'regular@example.com')
+
+    def test_only_this_event_is_listed_with_the_latest_first(self):
+        # Arrange
+        self._create_confirmed_registration(self.staff_user, self.ride, self.speed_range)
+        service = RegistrationService()
+        for registration in Registration.objects.order_by('id'):
+            service.staff_withdraw(registration, self.staff_user)
+        other_event = Event.objects.create(
+            name='Other', program=self.program, starts_at=self.event.starts_at,
+            registration_closes_at=self.event.registration_closes_at)
+        Registration.objects.create(
+            event=other_event, name='Elsewhere', first_name='Else', last_name='Where', email='else@example.com',
+            state=Registration.STATE_WITHDRAWN)
+
+        # Act
+        response = self.client.get(self.manage_url)
+
+        # Assert
+        self.assertEqual(
+            [registration.name for registration in response.context['withdrawn']], ['Staff User', 'Regular User'])
+
+    def test_each_rider_in_the_list_links_to_their_history(self):
+        # Act
+        response = self.client.get(self.manage_url)
+
+        # Assert
+        self.assertContains(response, f'href="{self.history_url}"', count=1)
 
     def test_no_section_when_nobody_withdrew(self):
         # Act

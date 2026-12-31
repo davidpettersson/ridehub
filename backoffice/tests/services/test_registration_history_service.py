@@ -2,12 +2,14 @@ from datetime import timedelta
 
 from django.contrib.auth.models import User
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from audit.services import AuditService
 from backoffice.models import Event, Program, Registration, Ride, Route, SpeedRange
 from backoffice.services.registration_history_service import RegistrationHistoryService
-from backoffice.services.registration_service import RegistrationService
+from backoffice.services.registration_service import RegistrationDetail, RegistrationResult, RegistrationService
+from backoffice.services.user_service import UserDetail
 
 
 class RegistrationHistoryServiceTests(TestCase):
@@ -89,13 +91,13 @@ class RegistrationHistoryServiceTests(TestCase):
         # Arrange
         RegistrationService().staff_update_registration(
             self.registration, self.staff, email='new@example.com', phone='+16135550199',
-            emergency_contact_name='Eve Emergency')
+            emergency_contact_name='Eve Emergency', emergency_contact_phone='+16135550188')
 
         # Act
         description, actor = self._history()[0]
 
         # Assert
-        self.assertEqual(description, 'Changed email, phone, emergency contact name')
+        self.assertEqual(description, 'Changed email, phone, emergency contact name, emergency contact phone')
         self.assertEqual(actor, self.staff)
 
     def test_a_cleared_choice_is_shown_as_none(self):
@@ -146,3 +148,73 @@ class RegistrationHistoryServiceTests(TestCase):
 
         # Assert
         self.assertEqual(len(history), 2)
+
+    def test_an_imported_registration_shows_when_the_rider_signed_up(self):
+        # Arrange
+        signed_up_at = timezone.now() - timedelta(days=900)
+        Registration.objects.filter(pk=self.registration.pk).update(legacy=True, confirmed_at=signed_up_at)
+
+        # Act
+        entries = RegistrationHistoryService().fetch_history(Registration.objects.get(pk=self.registration.pk))
+
+        # Assert
+        self.assertEqual([(entry.description, entry.happened_at) for entry in entries], [('Signed up', signed_up_at)])
+
+    def test_a_change_in_the_admin_is_credited_to_whoever_made_it(self):
+        # Arrange
+        RegistrationService().staff_update_registration(self.registration, self.staff, ride=self.other_ride)
+        admin = User.objects.create_superuser('admin', 'admin@example.com', first_name='Ada', last_name='Admin')
+        self.client.force_login(admin)
+
+        # Act
+        response = self.client.post(
+            reverse('admin:backoffice_registration_change', args=[self.registration.pk]), {
+                'user': self.rider.pk, 'event': self.event.pk, 'ride': self.ride.pk,
+                'speed_range_preference': self.speed_range.pk, 'ride_leader_preference': 'n',
+                'first_time_attendee': 'na', 'first_name': 'Rae', 'last_name': 'Rider',
+                'email': 'rider@example.com', 'phone': '+16135550100',
+            })
+
+        # Assert
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self._history()[:2], [
+            ('Changed ride from “Short” to “Long”', admin),
+            ('Changed ride from “Long” to “Short”', self.staff),
+        ])
+
+    def test_a_pending_rider_who_signs_up_again_is_credited_for_the_change(self):
+        # Arrange
+        Registration.objects.filter(pk=self.registration.pk).update(
+            state=Registration.STATE_UNVERIFIED, confirmed_at=None)
+        RegistrationService().staff_update_registration(
+            Registration.objects.get(pk=self.registration.pk), self.staff, ride=self.other_ride)
+
+        # Act
+        result = RegistrationService().register(
+            UserDetail(first_name='Rae', last_name='Rider', email='rider@example.com', phone='+16135550100'),
+            RegistrationDetail(ride=self.ride, ride_leader_preference='n', speed_range_preference=self.speed_range,
+                               emergency_contact_name='', emergency_contact_phone=''),
+            self.event, acting_user=self.rider)
+
+        # Assert
+        self.assertEqual(result, RegistrationResult.CONFIRMED)
+        self.assertCountEqual(self._history(), [
+            ('Confirmed', None),
+            ('Changed ride from “Short” to “Long”', self.rider),
+            ('Changed ride from “Long” to “Short”', self.staff),
+            ('Signed up', None),
+        ])
+
+    def test_signing_in_to_confirm_the_same_answers_adds_no_change(self):
+        # Arrange
+        Registration.objects.filter(pk=self.registration.pk).update(state=Registration.STATE_UNVERIFIED)
+
+        # Act
+        RegistrationService().register(
+            UserDetail(first_name='Rae', last_name='Rider', email='rider@example.com', phone='+16135550100'),
+            RegistrationDetail(ride=self.ride, ride_leader_preference='n', speed_range_preference=self.speed_range,
+                               emergency_contact_name='', emergency_contact_phone=''),
+            self.event, acting_user=self.rider)
+
+        # Assert
+        self.assertFalse(self.registration.snapshots.exists())

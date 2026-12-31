@@ -2,7 +2,7 @@
 {% load django_tables2 %}
 {% block title %}Manage {{ event.name }}{% endblock %}
 {% block content %}
-<div class="mb-4">
+<div class="mb-4" hx-history="false">
     <div class="mb-4 d-flex flex-wrap gap-2 align-items-center">
         <a href="{% url 'event_detail' event.id %}" class="btn btn-outline-secondary btn-sm rounded-pill d-inline-flex align-items-center">
             <i class="bi bi-arrow-left me-2"></i> Back to event
@@ -39,6 +39,11 @@
         <p class="text-muted small">Total registrations: {{ registration_count }}</p>
     </div>
     {% else %}
+    {% if emergency_contacts_shown %}
+    <div class="alert alert-info" role="status">
+        Emergency contacts are shown next to each name. Sorting or filtering the list hides them again.
+    </div>
+    {% endif %}
     {% include 'web/events/_registration_filter.html' %}
 
     <div class="card shadow-sm">
