@@ -136,7 +136,7 @@ def staff_registration_edit(request: HttpRequest, event_id: int, registration_id
     registration = get_object_or_404(Registration, id=registration_id, event=event)
 
     if request.method == 'POST':
-        form = StaffRegistrationForm(request.POST, event=event)
+        form = StaffRegistrationForm(request.POST, event=event, registration=registration)
         if form.is_valid():
             data = form.cleaned_data
             service = RegistrationService()
@@ -182,7 +182,7 @@ def staff_registration_edit(request: HttpRequest, event_id: int, registration_id
             initial['first_time_attendee'] = registration.first_time_attendee == Registration.FirstTimeAttendee.YES
         if event.ask_prospective_member:
             initial['prospective_member'] = registration.prospective_member == Registration.ProspectiveMember.YES
-        form = StaffRegistrationForm(initial=initial, event=event)
+        form = StaffRegistrationForm(initial=initial, event=event, registration=registration)
 
     context = {
         'event': event,

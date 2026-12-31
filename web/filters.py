@@ -24,7 +24,10 @@ class BaseRegistrationFilter(django_filters.FilterSet):
     def __init__(self, *args, event=None, **kwargs):
         super().__init__(*args, **kwargs)
         if event:
-            self.filters['ride'].queryset = Ride.objects.filter(event=event)
+            self.filters['ride'].queryset = self._rides_in_list(event)
+
+    def _rides_in_list(self, event):
+        return event.ride_set.filter(Q(deleted=False) | Q(pk__in=self.queryset.values('ride')))
 
 
 class RegistrationFilter(BaseRegistrationFilter):
@@ -51,5 +54,5 @@ class PublicRegistrationFilter(BaseRegistrationFilter):
         super().__init__(*args, event=event, **kwargs)
         if event:
             self.filters['speed_range_preference'].queryset = (
-                SpeedRange.objects.filter(ride__event=event).distinct()
+                SpeedRange.objects.filter(ride__in=self._rides_in_list(event)).distinct()
             )

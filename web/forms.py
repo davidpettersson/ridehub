@@ -173,6 +173,7 @@ class StaffRegistrationForm(EventRegistrationFieldsMixin, forms.Form):
 
     def __init__(self, *args, **kwargs):
         event: Event = kwargs.pop('event', None)
+        registration = kwargs.pop('registration', None)
         super().__init__(*args, **kwargs)
 
         assert event
@@ -180,7 +181,7 @@ class StaffRegistrationForm(EventRegistrationFieldsMixin, forms.Form):
 
         registration_service = RegistrationService()
         requirements = registration_service.get_event_requirements(event)
-        rides = registration_service.get_rides_for_event(event)
+        rides = registration_service.get_rides_for_event(event, registration)
 
         if rides.exists():
             self.fields['ride'] = forms.ModelChoiceField(
@@ -234,6 +235,7 @@ class StaffRegistrationForm(EventRegistrationFieldsMixin, forms.Form):
 class RegistrationEditForm(EventRegistrationFieldsMixin, forms.Form):
     def __init__(self, *args, **kwargs):
         event: Event = kwargs.pop('event', None)
+        registration = kwargs.pop('registration', None)
         super().__init__(*args, **kwargs)
 
         assert event
@@ -241,7 +243,7 @@ class RegistrationEditForm(EventRegistrationFieldsMixin, forms.Form):
 
         registration_service = RegistrationService()
         requirements = registration_service.get_event_requirements(event)
-        rides = registration_service.get_rides_for_event(event)
+        rides = registration_service.get_rides_for_event(event, registration)
 
         if requirements.requires_emergency_contact:
             self.fields['emergency_contact_name'] = forms.CharField(

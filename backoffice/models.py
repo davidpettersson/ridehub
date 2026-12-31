@@ -287,16 +287,20 @@ class Event(models.Model):
             return timedelta(hours=1)
 
     @property
+    def active_rides(self) -> 'RideQuerySet':
+        return self.ride_set.active()
+
+    @property
     def has_rides(self) -> bool:
         if hasattr(self, 'annotated_ride_count'):
             return self.annotated_ride_count > 0
-        return self.ride_set.all().exists()
+        return self.active_rides.exists()
 
     @property
     def ride_count(self) -> int:
         if hasattr(self, 'annotated_ride_count'):
             return self.annotated_ride_count
-        return self.ride_set.count()
+        return self.active_rides.count()
 
     @property
     def distance_range(self) -> tuple[int, int] | None:
@@ -306,7 +310,7 @@ class Event(models.Model):
             return (self.annotated_min_distance, self.annotated_max_distance)
         distances = [
             ride.route.distance
-            for ride in self.ride_set.select_related('route').all()
+            for ride in self.active_rides.select_related('route')
             if ride.route and ride.route.distance
         ]
         if not distances:
@@ -662,7 +666,14 @@ class SpeedRange(models.Model):
         ordering = ['lower_limit']
 
 
+class RideQuerySet(models.QuerySet):
+    def active(self) -> 'RideQuerySet':
+        return self.filter(deleted=False)
+
+
 class Ride(models.Model):
+    objects = RideQuerySet.as_manager()
+
     name = models.CharField(
         max_length=128,
         help_text='Ride name, for example "A Ride Long"'
@@ -695,8 +706,16 @@ class Ride(models.Model):
         null=False,
     )
 
+    deleted = models.BooleanField(
+        default=False,
+        db_default=False,
+        verbose_name='removed',
+        help_text='Riders can no longer see or choose this ride. Existing registrations keep it. '
+                  'If every ride is removed, riders register without choosing one.',
+    )
+
     def __str__(self):
-        return self.name
+        return f'{self.name} (removed)' if self.deleted else self.name
 
     class Meta:
         ordering = ['ordering']
@@ -945,6 +964,9 @@ class Registration(models.Model):
     def __str__(self):
         return f"{self.name} for {self.event}"
 
+    def _has_saved_ride(self, ride: 'Ride') -> bool:
+        return self.pk is not None and Registration.objects.filter(pk=self.pk, ride=ride).exists()
+
     def clean(self):
         if self.authenticated and self.user_id and lower_email(self.email) != lower_email(self.user.email):
             raise ValidationError({
@@ -954,6 +976,11 @@ class Registration(models.Model):
         if self.ride and self.ride.event_id != self.event_id:
             raise ValidationError({
                 'ride': f"The ride '{self.ride}' does not belong to this event."
+            })
+
+        if self.ride and self.ride.deleted and not self._has_saved_ride(self.ride):
+            raise ValidationError({
+                'ride': f"The ride '{self.ride.name}' was removed. Choose another one."
             })
 
         if self.event.ask_first_time_attendee:
@@ -968,7 +995,7 @@ class Registration(models.Model):
                     'prospective_member': "This field is required as the event asks about membership status."
                 })
 
-        if not self.event.ride_set.exists():
+        if not self.event.has_rides:
             return
 
         if self.ride and self.speed_range_preference:

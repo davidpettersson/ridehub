@@ -43,7 +43,7 @@ def event_detail(request: HttpRequest, event_id: int) -> HttpResponse:
         'event': event,
         'actions': service.fetch_actions(event),
         'notifications': EventNotificationService().summarize(event),
-        'rides': event.ride_set.select_related('route').prefetch_related('speed_ranges'),
+        'rides': event.active_rides.select_related('route').prefetch_related('speed_ranges'),
         'registration_counts': registration_counts,
         'shows_registrations': takes_registrations or registration_counts.total > 0,
         'history': service.fetch_history(event),

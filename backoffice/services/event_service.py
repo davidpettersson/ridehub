@@ -59,15 +59,16 @@ class EventService:
         return queryset.order_by('starts_at')
 
     def _with_listing_stats(self, queryset: QuerySet[Event]) -> QuerySet[Event]:
+        active_ride = Q(ride__deleted=False)
         return queryset.annotate(
             annotated_registration_count=Count(
                 'registration',
                 filter=Q(registration__state=Registration.STATE_CONFIRMED),
                 distinct=True,
             ),
-            annotated_ride_count=Count('ride', distinct=True),
-            annotated_min_distance=Min('ride__route__distance', filter=Q(ride__route__distance__gt=0)),
-            annotated_max_distance=Max('ride__route__distance', filter=Q(ride__route__distance__gt=0)),
+            annotated_ride_count=Count('ride', filter=active_ride, distinct=True),
+            annotated_min_distance=Min('ride__route__distance', filter=active_ride & Q(ride__route__distance__gt=0)),
+            annotated_max_distance=Max('ride__route__distance', filter=active_ride & Q(ride__route__distance__gt=0)),
         )
 
     def fetch_upcoming_events(self, include_archived: bool = False, only_visible: bool = True,
@@ -277,7 +278,7 @@ class EventService:
         )
 
     def _copy_rides(self, source_event: Event, target_event: Event) -> None:
-        for ride in source_event.ride_set.all():
+        for ride in source_event.active_rides:
             new_ride = Ride.objects.create(
                 event=target_event,
                 name=ride.name,

@@ -66,7 +66,7 @@ class EventManagementService:
             annotated_registration_count=self._count_per_event(
                 Registration.objects.filter(state=Registration.STATE_CONFIRMED)
             ),
-            annotated_ride_count=self._count_per_event(Ride.objects.all()),
+            annotated_ride_count=self._count_per_event(Ride.objects.active()),
         )
 
         if period == PERIOD_PAST:

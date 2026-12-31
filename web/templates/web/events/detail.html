@@ -131,6 +131,11 @@
             <p class="text-success fw-medium mb-0">
                 <i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>You're registered for this event.
             </p>
+            {% if user_registration.ride.deleted %}
+            <p class="mt-3 mb-0">
+                Your ride, {{ user_registration.ride.name }}, is no longer offered.{% if user_registration.editable and event.has_rides %} Edit your registration to choose another one.{% endif %}
+            </p>
+            {% endif %}
             {% if user_registration.editable or user_registration.withdrawable %}
             <div class="d-flex flex-wrap gap-2 mt-3">
                 {% if user_registration.editable %}
@@ -217,11 +222,12 @@
             </div>
         </div>
 
-        {% if event.ride_set.all %}
+        {% with active_rides=event.active_rides %}
+        {% if active_rides %}
         <div class="mb-4">
             <h2 class="fs-5 fw-medium mb-3">Available rides</h2>
 
-            {% for ride in event.ride_set.all %}
+            {% for ride in active_rides %}
             <div class="card shadow-sm mb-4">
                 <div class="card-body p-4">
                     <h3 class="fs-5 fw-medium mb-2">
@@ -310,5 +316,6 @@
             {% endfor %}
         </div>
         {% endif %}
+        {% endwith %}
     </div>
 {% endblock %}
