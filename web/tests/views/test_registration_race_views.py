@@ -38,12 +38,13 @@ class EventChangesDuringSignUpTests(TestCase):
             for state in (Event.STATE_CANCELLED, Event.STATE_DRAFT, Event.STATE_ANNOUNCED):
                 with self.subTest(user=user, state=state):
                     # Arrange
-                    Event.objects.update(state=Event.STATE_LIVE)
+                    Event.objects.update(state=Event.STATE_LIVE, requires_emergency_contact=False)
                     if user:
                         self.client.force_login(user)
 
                     # Act
-                    response = self._submit('registration_create', state=state)
+                    response = self._submit(
+                        'registration_create', state=state, requires_emergency_contact=True)
 
                     # Assert
                     self.assertRedirects(response, reverse('event_detail', args=[self.event.id]))
