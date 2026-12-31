@@ -16,6 +16,10 @@ class RequestService:
             authenticated=request.user.is_authenticated
         )
 
+    def fetch_trusted_address(self, request) -> str | None:
+        forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
+        return forwarded_for.split(',')[-1].strip() or request.META.get('REMOTE_ADDR')
+
     def _get_client_ip(self, request) -> str | None:
         x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
         if x_forwarded_for:

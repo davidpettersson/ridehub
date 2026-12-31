@@ -10,10 +10,12 @@ from waffle import flag_is_active
 
 from backoffice.models import Event, Registration
 from backoffice.services.membership_service import MembershipService
+from backoffice.services.rate_limit_service import REGISTRATION_PER_ADDRESS, REGISTRATION_PER_EMAIL
 from backoffice.services.registration_service import RegistrationService, RegistrationDetail, RegistrationResult
 from backoffice.services.request_service import RequestService
 from backoffice.services.user_service import UserDetail, UserService
 from web.forms import RegistrationForm, RegistrationEditForm, MembershipNumberForm, bool_to_yes_no
+from web.rate_limiting import limit_requests
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +127,16 @@ def registration_create(request: HttpRequest, event_id: int) -> HttpResponseRedi
 
     if request.method == 'POST':
         if form.is_valid():
+            if user is None:
+                limited = limit_requests(
+                    request,
+                    per_address=REGISTRATION_PER_ADDRESS,
+                    per_email=REGISTRATION_PER_EMAIL,
+                    email=form.cleaned_data['email'],
+                )
+                if limited:
+                    return limited
+
             request_detail = request_service.extract_details(request)
             user_detail = _get_user_details(form)
             if user and user.email:
