@@ -133,8 +133,8 @@ and password guessing. The limits live in `backoffice/services/rate_limit_servic
 - The login link window matches `SESAME_MAX_AGE`, so someone who hits the email limit
   still has a working link. Keep the two in step
 - Admin password tries count against the account, whether the username or the email address is typed
-- An admin who is locked out of password sign-in can still request a login link at `/login/`. This needs
-  an all-lowercase email address on the account
+- An admin who is locked out of password sign-in can still request a login link at `/login/`. Capitals in
+  the account's email address don't matter
 - Counters are kept in Redis, with addresses and emails hashed. If Redis is unavailable, requests are allowed
 - The network address is the last entry in `X-Forwarded-For`, which the Heroku router adds. Putting a proxy
   or CDN in front of the site would make all visitors share one address, so update
@@ -158,7 +158,8 @@ Every user automatically gets a `UserProfile` created via a Django signal. The p
 
 ### Email Normalization
 
-All email addresses are lowercased for consistency. This ensures:
+All email addresses are lowercased when an account is saved, also in the Django admin. Accounts are found whatever
+capitals are used. If two accounts share an address, the one saved in lowercase is used, and otherwise the oldest. This ensures:
 - `John.Doe@example.com` and `john.doe@example.com` are treated as the same account
 - Azure AD logins correctly match existing accounts
 

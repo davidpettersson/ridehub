@@ -1,5 +1,5 @@
 from django.contrib.auth.models import User
-from django.db.models.signals import post_delete, post_save
+from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
 from audit.context import get_actor
@@ -14,6 +14,13 @@ from .models import (
     UserMembershipNumber,
     UserProfile,
 )
+from .services.user_service import UserService
+
+
+@receiver(pre_save, sender=User)
+def lowercase_user_email(sender, instance, update_fields=None, **kwargs):
+    if update_fields is None or 'email' in update_fields:
+        UserService().lowercase_email(instance)
 
 
 @receiver(post_save, sender=User)
