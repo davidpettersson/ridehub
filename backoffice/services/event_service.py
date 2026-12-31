@@ -33,6 +33,8 @@ FIELDS_NOT_DUPLICATED = (
 )
 
 
+FIELDS_LOCKED_BY_REGISTRATIONS = ('program', 'starts_at', 'all_day')
+
 STATE_TRANSITIONS = {
     Event.STATE_LIVE: ('live', 'published'),
     Event.STATE_ANNOUNCED: ('announce', 'announced'),
@@ -148,6 +150,37 @@ class EventService:
         if moment is None:
             return None
         return timezone.make_aware(timezone.localtime(moment).replace(tzinfo=None) + days)
+
+    def has_registrations(self, event: Event) -> bool:
+        return event.registration_set.exclude(state=Registration.STATE_WITHDRAWN).exists()
+
+    def create_event(self, values: dict, actor: User) -> Event:
+        event = Event(**values)
+        event.state = Event.STATE_DRAFT
+
+        with transaction.atomic():
+            event.full_clean()
+            event.save()
+            self.audit_service.log(actor, 'created', target=event)
+
+        return event
+
+    def update_event(self, event: Event, changes: dict, actor: User) -> None:
+        if not changes:
+            return
+
+        with transaction.atomic():
+            self._lock(event)
+            if event.archived:
+                raise ValueError('An archived event cannot be changed.')
+            if self.has_registrations(event) and set(changes) & set(FIELDS_LOCKED_BY_REGISTRATIONS):
+                raise ValueError('Riders have registered, so the program, start and all-day setting are locked.')
+
+            for name, value in changes.items():
+                setattr(event, name, value)
+            event.full_clean()
+            event.save()
+            self.audit_service.log(actor, 'updated', target=event, details={'fields': sorted(changes)})
 
     def change_state(self, event: Event, state: str, actor: User) -> None:
         if state not in STATE_TRANSITIONS:

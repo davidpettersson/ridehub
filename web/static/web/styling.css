@@ -527,3 +527,11 @@ button.meta-pill:focus-visible {
 .manage-facts dd {
   margin: 0;
 }
+
+.manage-page .prose-editor {
+  max-width: 100%;
+}
+
+.manage-page .prose-editor .tiptap {
+  min-height: 8rem;
+}

@@ -25,6 +25,7 @@ HISTORY_LABELS = {
     'rescheduled': 'Rescheduled',
     'duplicated': 'Created as a duplicate',
     'archived': 'Archived',
+    'restored': 'Brought back',
 }
 
 
@@ -132,6 +133,10 @@ class EventManagementService:
     @staticmethod
     def _describe(audit_event: AuditEvent, ride_type: ContentType, ride_names: dict[int, str]) -> str:
         label = HISTORY_LABELS[audit_event.action]
+        fields = audit_event.details.get('fields')
+        if fields:
+            names = [Event._meta.get_field(name).verbose_name for name in fields]
+            return f'{label}: {", ".join(names)}'
         if audit_event.target_content_type_id == ride_type.id:
             name = ride_names.get(audit_event.target_object_id) or audit_event.details.get('name')
             return f'{label} ride “{name}”'

@@ -1,0 +1,18 @@
+{% extends 'web/manage/events/_action.html' %}
+{% block manage_title %}{% if is_new %}Add a ride{% else %}Edit a ride{% endif %}{% endblock %}
+{% block manage_head %}{% include 'web/manage/_editor_head.html' %}{% endblock %}
+{% block action_title %}{% if is_new %}Add a ride{% else %}Edit a ride{% endif %}{% endblock %}
+{% block action_intro %}
+{% if registration_count %}
+<div class="alert alert-info">{{ registration_count }} rider{{ registration_count|pluralize }} chose this ride. They won't be told about changes you make here.</div>
+{% endif %}
+{% endblock %}
+{% block action_form %}
+{% url 'manage:event_detail' event.id as event_url %}
+{% include 'web/manage/_form.html' with submit_label='Save' back_label="Don't save" cancel_url=event_url %}
+{% if not is_new %}
+<div class="mt-4">
+    <a href="{% url 'manage:ride_remove' event.id form.instance.id %}" class="btn btn-outline-danger btn-sm rounded-pill"><i class="bi bi-trash me-2"></i>Remove this ride</a>
+</div>
+{% endif %}
+{% endblock %}

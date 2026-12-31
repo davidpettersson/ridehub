@@ -1,0 +1,16 @@
+{% extends 'web/manage/events/_action.html' %}
+{% block manage_title %}Edit {{ event.name }}{% endblock %}
+{% block manage_head %}{% include 'web/manage/_editor_head.html' %}{% endblock %}
+{% block action_title %}Edit this event{% endblock %}
+{% block action_intro %}
+{% if has_registrations %}
+<div class="alert alert-info">
+    Riders have registered, so the program, start and all-day setting are locked.
+    {% if event.reschedulable %}To move the event, <a href="{% url 'manage:event_reschedule' event.id %}">reschedule it</a>, which can also tell the riders.{% endif %}
+</div>
+{% endif %}
+{% endblock %}
+{% block action_form %}
+{% url 'manage:event_detail' event.id as event_url %}
+{% include 'web/manage/events/_event_form.html' with submit_label='Save' cancel_url=event_url %}
+{% endblock %}

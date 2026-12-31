@@ -46,5 +46,6 @@ def event_detail(request: HttpRequest, event_id: int) -> HttpResponse:
         'rides': event.active_rides.select_related('route').prefetch_related('speed_ranges'),
         'registration_counts': registration_counts,
         'shows_registrations': takes_registrations or registration_counts.total > 0,
+        'removed_rides': event.ride_set.filter(deleted=True),
         'history': service.fetch_history(event),
     })

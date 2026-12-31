@@ -15,6 +15,7 @@ class ManagementAccessTests(BaseManageTestCase):
         self.registration = self._create_registration(self.event, ride=self.ride)
         self.url_arguments = {
             'event_id': self.event.id,
+            'ride_id': self.ride.id,
         }
 
     def _all_urls(self):
