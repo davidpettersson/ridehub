@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.utils import timezone
 
@@ -138,6 +139,17 @@ class RideServiceTests(TestCase):
         # Assert
         saved = Ride.objects.get()
         self.assertEqual((saved.name, saved.description, saved.speed_ranges.count()), ('A2', '<p>New</p>', 2))
+
+    def test_invalid_updates_are_refused(self):
+        # Arrange
+        ride = self._create_ride('A')
+
+        for changes in ({'name': ''}, {'name': 'x' * 200}):
+            with self.subTest(changes=changes):
+                # Act & Assert
+                with self.assertRaises(ValidationError):
+                    self.service.update_ride(ride, changes, self.actor)
+                self.assertEqual(Ride.objects.get().name, 'A')
 
     def test_updates_without_changes_are_not_recorded(self):
         # Arrange
