@@ -112,13 +112,14 @@ if IS_HEROKU_APP:
     EMAIL_HOST = os.environ.get('EMAIL_HOST', None)
     EMAIL_PORT = 587
     EMAIL_USE_TLS = True
-    EMAIL_TIMEOUT = 30
     EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', None)
     EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', None)
     EMAIL_FROM = os.environ.get('EMAIL_FROM', None)
 else:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
     EMAIL_FROM = 'noreply@noreply'
+
+EMAIL_TIMEOUT = 15
 
 DJANGO_TABLES2_TEMPLATE = 'django_tables2/bootstrap5.html'
 

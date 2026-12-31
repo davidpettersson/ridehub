@@ -1,9 +1,9 @@
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from backoffice.models import Event, EventNotification, Registration
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 FIRST_RETRY_DELAY = timedelta(minutes=5)
 
-LONGEST_RETRY_DELAY = timedelta(hours=6)
+LONGEST_RETRY_DELAY = timedelta(hours=1)
 
 
 class EventNotificationService:
@@ -22,13 +22,45 @@ class EventNotificationService:
 
     def create_notifications(self, event: Event, kind: str) -> int:
         with transaction.atomic():
-            event.notifications.filter(sent_at__isnull=True).delete()
-            registrations = event.registration_set.filter(state=Registration.STATE_CONFIRMED)
-            notifications = EventNotification.objects.bulk_create([
-                EventNotification(event=event, registration=registration, kind=kind)
-                for registration in registrations
-            ])
+            last_known_starts = self._replace_unsent(event)
+            notifications = []
+
+            for registration in event.registration_set.filter(state=Registration.STATE_CONFIRMED):
+                last_known_start = last_known_starts.get(registration.id) or event.previous_starts_at
+                if kind == EventNotification.Kind.RESCHEDULED and last_known_start == event.starts_at:
+                    continue
+                notifications.append(EventNotification(
+                    event=event,
+                    registration=registration,
+                    kind=kind,
+                    previous_starts_at=last_known_start,
+                ))
+
+            EventNotification.objects.bulk_create(notifications)
+
         return len(notifications)
+
+    @staticmethod
+    def _replace_unsent(event: Event) -> dict[int, datetime | None]:
+        unsent = list(
+            EventNotification.objects.filter(
+                Q(event=event) | Q(registration__event=event),
+                sent_at__isnull=True,
+            ).select_for_update(of=('self',)).order_by('id')
+        )
+        EventNotification.objects.filter(id__in=[notification.id for notification in unsent]).delete()
+        return {
+            notification.registration_id: notification.previous_starts_at
+            for notification in unsent
+            if notification.event_id == event.id
+        }
+
+    def count_unsent(self, event: Event) -> int:
+        return event.notifications.filter(
+            sent_at__isnull=True,
+            attempts__lt=EventNotification.MAX_ATTEMPTS,
+            registration__state=Registration.STATE_CONFIRMED,
+        ).count()
 
     def start_delivery(self, event: Event) -> None:
         from backoffice.tasks import deliver_event_notifications
@@ -84,6 +116,7 @@ class EventNotificationService:
         context = {
             'event': event,
             'registration': notification.registration,
+            'previous_starts_at': notification.previous_starts_at,
             'base_url': f'https://{settings.WEB_HOST}',
         }
 

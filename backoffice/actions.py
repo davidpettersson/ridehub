@@ -5,6 +5,7 @@ from django.http import HttpRequest
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
+from django.core.exceptions import ValidationError
 
 from django_fsm import TransitionNotAllowed
 
@@ -15,7 +16,7 @@ from backoffice.forms import EventDuplicationFormSet, EventRescheduleForm
 
 def _describe_notifications(count: int) -> str:
     if count == 0:
-        return 'There were no confirmed riders to notify.'
+        return 'There were no riders to notify.'
     if count == 1:
         return '1 rider is being notified by email.'
     return f'{count} riders are being notified by email.'
@@ -122,18 +123,32 @@ def reschedule_event(admin: ModelAdmin, request: HttpRequest, query_set: QuerySe
 
         if form.is_valid():
             notify_registrants = form.cleaned_data['notify_registrants']
-            notification_count = EventService().reschedule_event(
-                event,
-                starts_at=form.cleaned_data['starts_at'],
-                ends_at=form.cleaned_data['ends_at'],
-                registration_closes_at=form.cleaned_data['registration_closes_at'],
-                reason=form.cleaned_data['reschedule_reason'],
-                actor=request.user,
-                notify_registrants=notify_registrants,
-            )
+            try:
+                notification_count = EventService().reschedule_event(
+                    event,
+                    starts_at=form.cleaned_data['starts_at'],
+                    ends_at=form.cleaned_data['ends_at'],
+                    registration_closes_at=form.cleaned_data['registration_closes_at'],
+                    reason=form.cleaned_data['reschedule_reason'],
+                    actor=request.user,
+                    notify_registrants=notify_registrants,
+                )
+            except (ValueError, ValidationError):
+                admin.message_user(
+                    request,
+                    f"{event.name} was changed by someone else at the same time, or this form was sent twice. "
+                    f"Check the event before trying again.",
+                    messages.ERROR,
+                )
+                return redirect('admin:backoffice_event_changelist')
 
             if notify_registrants:
                 message = f"{event.name} was rescheduled. {_describe_notifications(notification_count)}"
+            elif notification_count:
+                message = (
+                    f"{event.name} was rescheduled. {_describe_notifications(notification_count)} "
+                    f"They were still waiting to hear about an earlier change."
+                )
             else:
                 message = f"{event.name} was rescheduled. No notifications were sent."
 

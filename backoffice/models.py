@@ -1105,7 +1105,7 @@ class EventNotification(models.Model):
         CANCELLED = 'cancelled', 'Cancelled'
         RESCHEDULED = 'rescheduled', 'Rescheduled'
 
-    MAX_ATTEMPTS = 10
+    MAX_ATTEMPTS = 30
 
     event = models.ForeignKey(
         Event,
@@ -1122,6 +1122,12 @@ class EventNotification(models.Model):
     kind = models.CharField(
         max_length=16,
         choices=Kind,
+    )
+
+    previous_starts_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text='The start time the rider last knew about, if the event has moved since.'
     )
 
     created_at = models.DateTimeField(

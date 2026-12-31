@@ -30,11 +30,14 @@ event. The rows are the source of truth, so nothing is lost if the queue or the 
 down: the task also runs every 5 minutes and picks up everything still unsent.
 
 - Each rider is handled separately. A failure never stops the emails to the others
-- A failed email is retried after 5 minutes, then with doubling delays up to 6 hours, for 10
-  attempts in total. Giving up is logged as an error
+- A failed email is retried after 5 minutes, then with doubling delays up to 1 hour, for 30
+  attempts in total, which is just over a day. Giving up is logged as an error. Unsent and sent
+  notifications are listed in the admin under Event notifications
 - The row is locked while its email is sent, so overlapping runs don't email a rider twice.
   If the worker dies between sending and recording it, that rider can get a second copy
 - A newer change to the event replaces notifications that haven't been sent yet
+- Emails mention the start time the rider last knew about, even if an email about an earlier move
+  never reached them
 - Riders who withdraw before their email goes out are skipped
 - If Redis can't be reached, the emails are sent during the request instead
 

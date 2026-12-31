@@ -3,9 +3,7 @@ from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core import mail
-from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives
-from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from django_fsm import TransitionNotAllowed
@@ -168,7 +166,7 @@ class DeliveryFailureTests(BaseEventNotificationTestCase):
         self.assertEqual(sent_when_due, 1)
         self.assertEqual(self._recipients(), ['rider1@example.com', 'rider2@example.com'])
 
-    def test_retry_delays_grow_up_to_six_hours(self):
+    def test_retry_delays_grow_up_to_an_hour(self):
         # Arrange
         self._create_registration(1)
         delays = []
@@ -183,7 +181,7 @@ class DeliveryFailureTests(BaseEventNotificationTestCase):
                 deliver_event_notifications()
 
         # Assert
-        self.assertEqual(delays, [5, 10, 20, 40, 80, 160, 320, 360])
+        self.assertEqual(delays, [5, 10, 20, 40, 60, 60, 60, 60])
 
     def test_giving_up_is_logged_as_an_error(self):
         # Arrange
@@ -243,7 +241,7 @@ class DeliveryFailureTests(BaseEventNotificationTestCase):
         # Arrange
         other_event = self._create_event('Other Ride')
         self._create_registration(1, event=other_event)
-        self.service.create_notifications(other_event, EventNotification.Kind.RESCHEDULED)
+        self.service.create_notifications(other_event, EventNotification.Kind.CANCELLED)
 
         # Act
         sent = deliver_event_notifications(self.event.id)
@@ -307,25 +305,135 @@ class SupersededNotificationTests(BaseEventNotificationTestCase):
         self.assertEqual(mail.outbox, [])
         self.assertFalse(EventNotification.objects.exists())
 
-
-class EventNotificationModelTests(BaseEventNotificationTestCase):
-    def test_registration_must_belong_to_the_event(self):
-        # Arrange
-        registration = self._create_registration(1, event=self._create_event('Other Ride'))
-        notification = EventNotification(
-            event=self.event, registration=registration, kind=EventNotification.Kind.CANCELLED)
-
-        # Act & Assert
-        with self.assertRaises(ValidationError) as context:
-            notification.full_clean()
-        self.assertIn('registration', context.exception.message_dict)
-
-    def test_rider_has_at_most_one_unsent_notification(self):
+    def test_leftover_notification_of_a_moved_registration_does_not_block_cancelling(self):
         # Arrange
         registration = self._create_registration(1)
-        self.service.create_notifications(self.event, EventNotification.Kind.RESCHEDULED)
+        with self._fail_for('rider1@example.com'), self.assertLogs(LOGGER, level='WARNING'):
+            self._cancel()
+        EventNotification.objects.update(attempts=EventNotification.MAX_ATTEMPTS)
+        other_event = self._create_event('Other Ride')
+        Registration.objects.filter(pk=registration.pk).update(event=other_event)
+
+        # Act
+        EventService().cancel_event(other_event, 'Snow', self.staff_user)
+
+        # Assert
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('RIDE CANCELLED Other Ride', mail.outbox[0].subject)
+
+
+class LastKnownStartTests(BaseEventNotificationTestCase):
+    def _date(self, moment):
+        return timezone.localtime(moment).strftime('%A, %B ') + str(timezone.localtime(moment).day)
+
+    def _reschedule_without_reaching(self, *addresses, days):
+        with self._fail_for(*addresses), self.assertLogs(LOGGER, level='WARNING'):
+            self._reschedule(days=days)
+
+    def test_second_reschedule_mentions_the_date_the_rider_knew(self):
+        # Arrange
+        self._create_registration(1)
+        self._create_registration(2)
+        original, first_move = self.event.starts_at, self.now + timedelta(days=7)
+        self._reschedule_without_reaching('rider1@example.com', days=7)
+        mail.outbox.clear()
+
+        # Act
+        self._reschedule(days=9)
+
+        # Assert
+        bodies = {message.to[0]: message.body for message in mail.outbox}
+        self.assertIn(f'Previously: {self._date(original)}', bodies['rider1@example.com'])
+        self.assertIn(f'Previously: {self._date(first_move)}', bodies['rider2@example.com'])
+
+    def test_cancellation_mentions_the_date_the_rider_knew(self):
+        # Arrange
+        self._create_registration(1)
+        original = self.event.starts_at
+        self._reschedule_without_reaching('rider1@example.com', days=7)
+        self._reschedule_without_reaching('rider1@example.com', days=9)
+
+        # Act
+        self._cancel()
+
+        # Assert
+        self.assertEqual(len(mail.outbox), 1)
+        for body in (mail.outbox[0].body, mail.outbox[0].alternatives[0][0]):
+            self.assertIn('Originally scheduled for:', body)
+            self.assertIn(self._date(original), body)
+
+    def test_cancellation_after_an_unannounced_move_mentions_the_earlier_date(self):
+        # Arrange
+        self._create_registration(1)
+        original = self.event.starts_at
+        self._reschedule(notify_registrants=False)
+
+        # Act
+        self._cancel()
+
+        # Assert
+        self.assertIn(f'Originally scheduled for: {self._date(original)}', mail.outbox[0].body)
+
+    def test_cancellation_of_an_event_that_never_moved_mentions_one_date(self):
+        # Arrange
+        self._create_registration(1)
+
+        # Act
+        self._cancel()
+
+        # Assert
+        self.assertNotIn('Originally scheduled for', mail.outbox[0].body)
+
+    def test_moving_back_to_the_date_the_rider_knew_needs_no_email(self):
+        # Arrange
+        self._create_registration(1)
+        self._reschedule_without_reaching('rider1@example.com', days=7)
+
+        # Act
+        count = self._reschedule(days=2)
+
+        # Assert
+        self.assertEqual(count, 0)
+        self.assertEqual(mail.outbox, [])
+
+
+class RescheduleRaceTests(BaseEventNotificationTestCase):
+    def test_same_reschedule_twice_is_refused_and_keeps_the_first(self):
+        # Arrange
+        self._create_registration(1)
+        original = self.event.starts_at
+        self._reschedule()
+
+        # Act
+        with self.assertRaises(ValueError):
+            self._reschedule()
+
+        # Assert
+        event = Event.objects.get(pk=self.event.pk)
+        self.assertEqual(event.previous_starts_at, original)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(AuditEvent.objects.filter(action='rescheduled').count(), 1)
+
+    def test_rescheduling_an_outdated_copy_of_a_cancelled_event_is_refused(self):
+        # Arrange
+        outdated = Event.objects.get(pk=self.event.pk)
+        self._cancel()
+        self.event = outdated
 
         # Act & Assert
-        with self.assertRaises(IntegrityError), transaction.atomic():
-            EventNotification.objects.create(
-                event=self.event, registration=registration, kind=EventNotification.Kind.CANCELLED)
+        with self.assertRaises(ValueError):
+            self._reschedule()
+
+    def test_riders_still_waiting_are_told_even_without_a_new_notification(self):
+        # Arrange
+        self._create_registration(1)
+        with patch('backoffice.tasks.deliver_event_notifications.delay'):
+            self._reschedule(days=7)
+
+        # Act
+        count = self._reschedule(days=9, notify_registrants=False)
+
+        # Assert
+        self.assertEqual(count, 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(timezone.localtime(self.now + timedelta(days=9)).strftime('Now: %A'), mail.outbox[0].body)

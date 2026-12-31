@@ -40,6 +40,6 @@ def refresh_forecasts() -> int:
     return refreshed
 
 
-@shared_task
+@shared_task(ignore_result=True)
 def deliver_event_notifications(event_id: int | None = None) -> int:
     return EventNotificationService().deliver_due(event_id)

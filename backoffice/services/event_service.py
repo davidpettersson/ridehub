@@ -151,12 +151,13 @@ class EventService:
     def reschedule_event(self, event: Event, starts_at: datetime, ends_at: datetime | None,
                          registration_closes_at: datetime | None, reason: str, actor: User,
                          notify_registrants: bool = True) -> int:
-        notification_count = 0
-
         with transaction.atomic():
             self._lock(event)
             if not event.reschedulable:
                 raise ValueError(f'An event in state {event.state} cannot be rescheduled.')
+
+            if self._starts_at_same_minute(event, starts_at):
+                raise ValueError('The event already starts at this time.')
 
             event.previous_starts_at = event.starts_at
             event.previous_ends_at = event.ends_at
@@ -170,12 +171,16 @@ class EventService:
             self.audit_service.log(actor, 'rescheduled', target=event)
 
             if notify_registrants:
-                notification_count = self.notification_service.create_notifications(
-                    event, EventNotification.Kind.RESCHEDULED
-                )
+                self.notification_service.create_notifications(event, EventNotification.Kind.RESCHEDULED)
+
+            notification_count = self.notification_service.count_unsent(event)
 
         self.notification_service.start_delivery(event)
         return notification_count
+
+    @staticmethod
+    def _starts_at_same_minute(event: Event, starts_at: datetime) -> bool:
+        return event.starts_at.replace(second=0, microsecond=0) == starts_at.replace(second=0, microsecond=0)
 
     @staticmethod
     def _lock(event: Event) -> None:

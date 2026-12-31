@@ -6,7 +6,7 @@ from django.utils.html import format_html
 
 from audit.context import actor
 from backoffice.actions import archive_event, cancel_event, duplicate_event, reschedule_event
-from backoffice.models import Forecast, Ride, Route, Event, Program, SpeedRange, Registration, RegistrationSnapshot, Announcement, UserProfile, UserMembershipNumber
+from backoffice.models import Forecast, Ride, Route, Event, EventNotification, Program, SpeedRange, Registration, RegistrationSnapshot, Announcement, UserProfile, UserMembershipNumber
 from .forms import EventAdminForm
 
 
@@ -225,6 +225,23 @@ class RegistrationSnapshotAdmin(admin.ModelAdmin):
         return False
 
 
+class EventNotificationAdmin(admin.ModelAdmin):
+    list_display = ('created_at', 'event', 'registration', 'kind', 'sent_at', 'attempts', 'next_attempt_at')
+    list_filter = (('sent_at', admin.EmptyFieldListFilter), 'kind', 'created_at')
+    list_select_related = ('event', 'registration')
+    search_fields = ('event__name', 'registration__email')
+    ordering = ('-created_at',)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 class AnnouncementAdmin(AuditedAdminMixin, admin.ModelAdmin):
     list_display = ('title', 'type', 'audience', 'begin_at', 'end_at',)
     search_fields = ('title', 'text',)
@@ -263,5 +280,6 @@ admin.site.register(SpeedRange, SpeedRangeAdmin)
 admin.site.register(Event, EventAdmin)
 admin.site.register(Registration, RegistrationAdmin)
 admin.site.register(RegistrationSnapshot, RegistrationSnapshotAdmin)
+admin.site.register(EventNotification, EventNotificationAdmin)
 admin.site.register(Announcement, AnnouncementAdmin)
 admin.site.register(UserMembershipNumber, UserMembershipNumberAdmin)
