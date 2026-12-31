@@ -8,8 +8,9 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from returns.maybe import Nothing
+from waffle.testutils import override_flag
 
-from backoffice.models import Event, Program, Registration
+from backoffice.models import Event, Program, Registration, UserMembershipNumber
 from backoffice.services.user_service import UserDetail, UserService
 
 migration = import_module('backoffice.migrations.0099_lowercase_user_emails')
@@ -75,6 +76,38 @@ class FindAccountTests(TestCase):
 
                 # Assert
                 self.assertEqual(found.unwrap(), oldest)
+
+    def test_an_active_account_is_used_before_an_inactive_one(self):
+        # Arrange
+        inactive = create_account('first', 'rae@example.com')
+        User.objects.filter(pk=inactive.pk).update(is_active=False)
+        active = create_account('second', 'Rae@Example.com')
+
+        # Act
+        found = self.service.find_by_email('rae@example.com')
+
+        # Assert
+        self.assertEqual(found.unwrap(), active)
+
+    def test_a_new_account_gets_another_username_when_the_address_is_taken_as_one(self):
+        detail = UserDetail(first_name='New', last_name='Rider', email='', phone='+16135550100')
+        for username, email in (
+            ('old@example.com', 'old@example.com'), ('kay_s@example.com', 'kay_ſ@example.com')):
+            with self.subTest(email):
+                # Arrange
+                existing = create_account(username, f'moved-{username}')
+                detail.email = email
+
+                # Act
+                created = self.service.find_by_email_or_create(detail)
+                again = self.service.find_by_email_or_create(detail)
+
+                # Assert
+                self.assertNotEqual(created, existing)
+                self.assertEqual(created.email, email)
+                self.assertTrue(created.username.startswith(f'{User.normalize_username(email)}-'))
+                self.assertEqual(again, created)
+                self.assertEqual(User.objects.get(pk=existing.pk).first_name, '')
 
     def test_look_alike_and_wildcard_characters_do_not_match(self):
         # Arrange
@@ -211,6 +244,38 @@ class RiderWithCapitalsTests(TestCase):
         registration = Registration.objects.get()
         self.assertEqual(registration.user, self.rider)
         self.assertEqual(registration.state, Registration.STATE_CONFIRMED)
+
+    def test_changes_made_to_the_account_during_sign_up_are_kept(self):
+        # Arrange
+        signed_in = User.objects.get(pk=self.rider.pk)
+        User.objects.filter(pk=self.rider.pk).update(email='moved@example.com', is_staff=True)
+
+        # Act
+        user = UserService().find_by_email_or_create(
+            UserDetail(first_name='Rae', last_name='Rider', email='rae@example.com', phone='+16135550100'),
+            own_account=signed_in)
+
+        # Assert
+        saved = User.objects.get(pk=self.rider.pk)
+        self.assertEqual(user, saved)
+        self.assertEqual((saved.email, saved.is_staff, saved.first_name), ('moved@example.com', True, 'Rae'))
+
+    @override_flag('capture_membership_number', active=True)
+    def test_the_membership_number_is_saved_on_the_account_that_signed_up(self):
+        # Arrange
+        Event.objects.update(requires_membership=True)
+        second = create_account('second', 'rae@example.com')
+        self.client.force_login(self.rider)
+
+        # Act
+        self.client.post(
+            reverse('registration_create', args=[self.event.id]), {**self.data, 'membership_confirmation': 'on'})
+        self.client.post(reverse('membership_number_capture', args=[self.event.id]), {'membership_number': '12345'})
+
+        # Assert
+        self.assertEqual(Registration.objects.get().user, self.rider)
+        self.assertEqual(UserMembershipNumber.objects.get().user, self.rider)
+        self.assertFalse(UserMembershipNumber.objects.filter(user=second).exists())
 
     def test_a_signed_out_rider_gets_the_verification_email_on_their_own_account(self):
         # Act

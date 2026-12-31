@@ -15,7 +15,7 @@ from backoffice.services.registration_service import (
     EventChangedError, RegistrationService, RegistrationDetail, RegistrationResult,
 )
 from backoffice.services.request_service import RequestService
-from backoffice.services.user_service import UserDetail, UserService
+from backoffice.services.user_service import UserDetail
 from backoffice.utils import lower_email
 from web.forms import EVENT_CHANGED_MESSAGE, RegistrationForm, RegistrationEditForm, MembershipNumberForm, bool_to_yes_no
 from web.rate_limiting import limit_requests
@@ -188,12 +188,9 @@ def registration_create(request: HttpRequest, event_id: int) -> HttpResponseRedi
 
             if (flag_is_active(request, 'capture_membership_number')
                     and event.requires_membership):
-                user_service = UserService()
-                registered_user = user_service.find_by_email(user_detail.email).unwrap()
-                membership_service = MembershipService()
-                if request.user.is_authenticated and membership_service.has_current_membership_number(registered_user):
+                if MembershipService().has_current_membership_number(request.user):
                     return redirect('registration_submitted', event_id=event.id)
-                request.session['membership_capture_user_id'] = registered_user.id
+                request.session['membership_capture_user_id'] = request.user.id
                 return redirect('membership_number_capture', event_id=event.id)
 
             return redirect('registration_submitted', event_id=event.id)

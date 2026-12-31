@@ -159,7 +159,8 @@ Every user automatically gets a `UserProfile` created via a Django signal. The p
 ### Email Normalization
 
 All email addresses are lowercased when an account is saved, also in the Django admin. Accounts are found whatever
-capitals are used. If two accounts share an address, the one saved in lowercase is used, and otherwise the oldest. This ensures:
+capitals are used. If two accounts share an address, an active one is
+used before an inactive one, then the one saved in lowercase, then the oldest. This ensures:
 - `John.Doe@example.com` and `john.doe@example.com` are treated as the same account
 - Azure AD logins correctly match existing accounts
 

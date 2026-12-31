@@ -1,5 +1,6 @@
 import logging
 from dataclasses import dataclass
+from secrets import token_hex
 
 from django.contrib.auth.models import User
 from django.db.models import Q
@@ -49,7 +50,7 @@ class UserService(object):
             return Nothing
         if len(users) > 1:
             logger.warning("Users %s share an email address", sorted(user.id for user in users))
-        return Some(min(users, key=lambda user: (user.email != lowercase_email, user.id)))
+        return Some(min(users, key=lambda user: (not user.is_active, user.email != lowercase_email, user.id)))
 
     def lowercase_email(self, user: User) -> None:
         lowercase_email = lower_email(user.email) or ''
@@ -75,6 +76,11 @@ class UserService(object):
             user.profile.emergency_contact_phone = user_detail.emergency_contact_phone
         user.profile.save()
 
+    def _choose_username(self, email: str) -> str:
+        if User.objects.filter(username=User.normalize_username(email)).exists():
+            return f'{email}-{token_hex(4)}'
+        return email
+
     def find_by_email_or_create(self, user_detail: UserDetail, update_existing: bool = False,
                                 own_account: User | None = None) -> User:
         if own_account is not None:
@@ -91,7 +97,7 @@ class UserService(object):
                 return user
             case _:
                 user = User.objects.create_user(
-                    username=lowercase_email,
+                    username=self._choose_username(lowercase_email),
                     email=lowercase_email,
                 )
                 user.set_unusable_password()
