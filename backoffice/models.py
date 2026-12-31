@@ -989,8 +989,19 @@ class Registration(models.Model):
     def _has_saved_ride(self, ride: 'Ride') -> bool:
         return self.pk is not None and Registration.objects.filter(pk=self.pk, ride=ride).exists()
 
+    def _has_saved_email(self) -> bool:
+        return self.pk is not None and Registration.objects.filter(
+            pk=self.pk, user=self.user_id, authenticated=True, email__iexact=self.email).exists()
+
+    def _is_email_mismatched(self) -> bool:
+        return (
+            bool(self.authenticated and self.user_id)
+            and lower_email(self.email) != lower_email(self.user.email)
+            and not self._has_saved_email()
+        )
+
     def clean(self):
-        if self.authenticated and self.user_id and lower_email(self.email) != lower_email(self.user.email):
+        if self._is_email_mismatched():
             raise ValidationError({
                 'email': "Email must match the account email for registrations made while signed in."
             })

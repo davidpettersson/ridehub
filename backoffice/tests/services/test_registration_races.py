@@ -12,6 +12,7 @@ from django.utils import timezone
 from backoffice.models import Event, Program, Registration
 from backoffice.services.registration_service import (
     VERIFICATION_TOKEN_SALT,
+    EventChangedError,
     EventClosedError,
     RegistrationDetail,
     RegistrationResult,
@@ -72,6 +73,16 @@ class RegistrationRaceTests(TransactionTestCase):
                     self.assertEqual(result, RegistrationResult.UNAVAILABLE)
                     self.assertFalse(Registration.objects.exists())
                     self.assertEqual(mail.outbox, [])
+
+    def test_event_that_starts_to_require_membership_while_a_rider_signs_up(self):
+        # Arrange
+        Event.objects.filter(pk=self.event.pk).update(requires_membership=False)
+        self.event.refresh_from_db()
+
+        # Act & Assert
+        with self._change_when_locked(requires_membership=True), self.assertRaises(EventChangedError):
+            self._register()
+        self.assertFalse(Registration.objects.exists())
 
     def test_event_that_closes_while_a_pending_rider_signs_in(self):
         # Arrange

@@ -3,6 +3,7 @@ import logging
 from django.contrib.auth import login, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.http import HttpResponse, HttpRequest, HttpResponseRedirect, HttpResponseBadRequest, QueryDict
 from django.shortcuts import render, get_object_or_404, redirect
 from waffle import flag_is_active
@@ -295,6 +296,8 @@ def registration_edit(request: HttpRequest, registration_id: int) -> HttpRespons
             form = RegistrationEditForm(
                 request.POST, event=event, registration=registration, initial=_get_edit_initial(registration))
             form.add_error(None, EVENT_CHANGED_MESSAGE)
+        except ValidationError as error:
+            form.add_error(None, error.messages)
         except ValueError:
             logger.info("Registration %d could no longer be edited", registration.id)
             return redirect('profile')
