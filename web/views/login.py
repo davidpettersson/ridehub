@@ -58,7 +58,7 @@ class LoginFormView(FormView):
         if user is None:
             # Ignore the case when no user is registered with this address.
             # Possible improvement: send an email telling them to register.
-            logger.warning("User not found: %s", email)
+            logger.warning("Login link requested for an address without an account")
             return
         link = self._create_link(user)
         self._send_email(user, link)

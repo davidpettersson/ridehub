@@ -9,6 +9,7 @@ from sentry_sdk.integrations.django import DjangoIntegration
 from sentry_sdk.integrations.celery import CeleryIntegration
 
 from ridehub.database_config import heroku_database
+from ridehub.redaction import redact
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -182,7 +183,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 SENTRY_DSN = os.environ.get('SENTRY_DSN', None)
 
-SENTRY_SCRUB_QUERY_PARAMS = ('token', 'sesame')
+SENTRY_SCRUB_QUERY_PARAMS = ('token', 'sesame', 'search')
 
 
 def _sentry_traces_sample_rate() -> float:
@@ -192,7 +193,12 @@ def _sentry_traces_sample_rate() -> float:
         return 0.1
 
 
+def _scrub_sentry_log(log, hint):
+    return redact(log)
+
+
 def _scrub_sentry_event(event, hint):
+    event = redact(event)
     request = event.get('request')
     if not request:
         return event
@@ -205,6 +211,13 @@ def _scrub_sentry_event(event, hint):
     if '?' in url and any(param in url for param in SENTRY_SCRUB_QUERY_PARAMS):
         request['url'] = url.split('?', 1)[0]
 
+    headers = request.get('headers')
+    if isinstance(headers, dict):
+        request['headers'] = {
+            name: value.split('?', 1)[0] if name.lower() == 'referer' and isinstance(value, str) else value
+            for name, value in headers.items()
+        }
+
     return event
 
 
@@ -212,19 +225,26 @@ def _sentry_integrations():
     return [DjangoIntegration(), CeleryIntegration(monitor_beat_tasks=True)]
 
 
-if SENTRY_DSN:
-    sentry_sdk.init(
-        dsn=os.environ.get('SENTRY_DSN', SENTRY_DSN),
-        send_default_pii=False,
-        traces_sample_rate=_sentry_traces_sample_rate(),
-        integrations=_sentry_integrations(),
-        release=os.environ.get('HEROKU_RELEASE_VERSION', 'unknown'),
-        before_send=_scrub_sentry_event,
-        before_send_transaction=_scrub_sentry_event,
-        _experiments={
+def _sentry_options() -> dict:
+    return {
+        'dsn': SENTRY_DSN,
+        'send_default_pii': False,
+        'max_request_body_size': 'never',
+        'include_local_variables': False,
+        'traces_sample_rate': _sentry_traces_sample_rate(),
+        'integrations': _sentry_integrations(),
+        'release': os.environ.get('HEROKU_RELEASE_VERSION', 'unknown'),
+        'before_send': _scrub_sentry_event,
+        'before_send_transaction': _scrub_sentry_event,
+        'before_send_log': _scrub_sentry_log,
+        '_experiments': {
             'enable_logs': True,
-        }
-    )
+        },
+    }
+
+
+if SENTRY_DSN:
+    sentry_sdk.init(**_sentry_options())
 
 # Celery Configuration
 CELERY_TIMEZONE = TIME_ZONE

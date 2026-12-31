@@ -96,8 +96,8 @@ def registration_create(request: HttpRequest, event_id: int) -> HttpResponseRedi
 
     if user and registration_service.has_completed_registration(user, event):
         logger.info(
-            "Redirecting user %s (id=%d) away from registration form for event %s (id=%d); already registered",
-            user.email, user.id, event.name, event.id,
+            "Redirecting user %d away from registration form for event %s (id=%d); already registered",
+            user.id, event.name, event.id,
         )
         return redirect('event_detail', event_id=event.id)
 

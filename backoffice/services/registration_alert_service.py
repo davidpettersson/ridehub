@@ -42,7 +42,7 @@ class RegistrationAlertService:
             recipient_list=recipients,
         )
 
-        logger.info('Alerted %s about %s unconfirmed registrations', recipients, len(stale))
+        logger.info('Alerted %s recipients about %s unconfirmed registrations', len(recipients), len(stale))
         return len(stale)
 
     @staticmethod
