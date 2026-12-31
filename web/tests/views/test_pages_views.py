@@ -73,6 +73,17 @@ class PageViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn('Start here', response.content.decode())
 
+    def test_header_does_not_link_to_emergency_page(self):
+        # Arrange
+        Page.objects.create(slug='help', title='Help', body='Ask us.', published=True)
+
+        # Act
+        response = self.client.get('/help')
+
+        # Assert
+        self.assertContains(response, 'href="/help"')
+        self.assertNotContains(response, 'href="/emergency"')
+
     def test_emergency_route_renders_emergency_slug(self):
         # Arrange
         Page.objects.create(slug='emergency', title='Emergency', body='Call 911.', published=True)
