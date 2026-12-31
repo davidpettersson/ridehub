@@ -1,17 +1,23 @@
+import re
 from datetime import UTC
 
 from django import forms
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.utils.html import strip_tags
 from django_prose_editor.widgets import ProseEditorWidget
 
 from backoffice.forms import EventRescheduleForm, validate_duplicate_date
-from backoffice.models import Event, Program, Ride, Route, SpeedRange
+from backoffice.models import Announcement, Event, Program, Ride, Route, SpeedRange
 from backoffice.services.event_management_service import PERIOD_PAST, PERIOD_UPCOMING
 from backoffice.services.event_service import FIELDS_LOCKED_BY_REGISTRATIONS
 from backoffice.services.ride_service import RideService
+from backoffice.services.shared_record_service import SHOW_ALL, SHOW_ARCHIVED, SHOW_CURRENT
 from web.edit_conflicts import EditConflictMixin
+
+ROUTE_URL = re.compile(r'https://ridewithgps\.com/routes/\d+')
+ANNOUNCEMENT_LENGTH = 5000
 
 
 class EventListFilterForm(forms.Form):
@@ -261,3 +267,102 @@ class RideForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
                 names = ', '.join(str(speed_range) for speed_range in missing)
                 raise forms.ValidationError(f'Riders have already chosen {names}. Keep it, or move those riders first.')
         return speed_ranges
+
+
+class RouteFilterForm(forms.Form):
+    q = forms.CharField(
+        label='Search',
+        required=False,
+        max_length=100,
+        widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Route name', 'type': 'search'}),
+    )
+    show = forms.ChoiceField(
+        label='Show',
+        required=False,
+        choices=[(SHOW_CURRENT, 'Current'), (SHOW_ARCHIVED, 'Archived'), (SHOW_ALL, 'All')],
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+
+    def get_filters(self) -> dict:
+        self.is_valid()
+        return {
+            'query': self.cleaned_data.get('q') or '',
+            'show': self.cleaned_data.get('show') or SHOW_CURRENT,
+        }
+
+    @property
+    def is_filtered(self) -> bool:
+        filters = self.get_filters()
+        return bool(filters['query']) or filters['show'] != SHOW_CURRENT
+
+
+class RouteForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
+    class Meta:
+        model = Route
+        fields = ('name', 'url', 'distance', 'elevation_gain')
+        labels = {'url': 'Ride with GPS link', 'distance': 'Distance in km', 'elevation_gain': 'Elevation gain in m'}
+        help_texts = {
+            'name': '',
+            'url': 'For example, https://ridewithgps.com/routes/12345.',
+            'distance': '',
+            'elevation_gain': '',
+        }
+
+    def clean_url(self):
+        url = self.cleaned_data['url']
+        if url and self.is_touched('url') and not ROUTE_URL.fullmatch(url):
+            raise forms.ValidationError('Enter a link such as https://ridewithgps.com/routes/12345.')
+        return url
+
+
+class AnnouncementForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
+    begin_at = _local_datetime_field('Show from')
+    end_at = _local_datetime_field('Show until')
+
+    class Meta:
+        model = Announcement
+        fields = ('title', 'text', 'type', 'audience', 'begin_at', 'end_at')
+        labels = {'type': 'Style', 'audience': 'Who sees it'}
+        help_texts = {
+            'title': 'Shown in bold above the text.',
+            'text': 'Keep it short. It appears at the top of the event list.',
+            'type': 'A warning gets more attention.',
+            'audience': '',
+        }
+
+    def clean_text(self):
+        text = Announcement._meta.get_field('text').clean(self.cleaned_data['text'], self.instance)
+        if not strip_tags(text).replace('&nbsp;', ' ').strip():
+            raise forms.ValidationError('Write what people should know.')
+        if self.is_touched('text') and len(text) > ANNOUNCEMENT_LENGTH:
+            raise forms.ValidationError('This is too long for an announcement. Please shorten it.')
+        return text
+
+
+class ProgramForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
+    class Meta:
+        model = Program
+        fields = ('name', 'article', 'emoji', 'color', 'description')
+        labels = {'article': 'Word before the name'}
+        help_texts = {
+            'name': '',
+            'article': 'As in “a Coffee Club event” or “an OBC Tour event”.',
+            'emoji': '',
+            'color': 'For example, #0077b6. Used in the calendar.',
+            'description': '',
+        }
+        widgets = {'color': forms.TextInput()}
+
+    def clean_color(self):
+        color = self.cleaned_data['color']
+        if color and self.is_touched('color') and not re.fullmatch('#[0-9a-fA-F]{6}', color):
+            raise forms.ValidationError('Enter a color with six digits, such as #0077b6.')
+        return color
+
+
+class SpeedRangeForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
+    class Meta:
+        model = SpeedRange
+        fields = ('lower_limit', 'upper_limit')
+        labels = {'lower_limit': 'Lowest speed in km/h', 'upper_limit': 'Highest speed in km/h'}
+        help_texts = {'upper_limit': 'Leave blank for “and faster”, such as 30+ km/h.'}

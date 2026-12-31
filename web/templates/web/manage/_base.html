@@ -9,8 +9,20 @@
 <div class="manage-page" hx-boost="false">
     <nav class="manage-nav nav nav-pills flex-nowrap overflow-auto mb-4" aria-label="Manage">
         <a href="{% url 'manage:event_list' %}"
-           class="nav-link{% if section == 'events' or not section %} active{% endif %}"
-           {% if section == 'events' or not section %}aria-current="page"{% endif %}>Events</a>
+           class="nav-link{% if not section %} active{% endif %}"
+           {% if not section %}aria-current="page"{% endif %}>Events</a>
+        <a href="{% url 'manage:route_list' %}"
+           class="nav-link{% if section == 'routes' %} active{% endif %}"
+           {% if section == 'routes' %}aria-current="page"{% endif %}>Routes</a>
+        <a href="{% url 'manage:announcement_list' %}"
+           class="nav-link{% if section == 'announcements' %} active{% endif %}"
+           {% if section == 'announcements' %}aria-current="page"{% endif %}>Announcements</a>
+        <a href="{% url 'manage:program_list' %}"
+           class="nav-link{% if section == 'programs' %} active{% endif %}"
+           {% if section == 'programs' %}aria-current="page"{% endif %}>Programs</a>
+        <a href="{% url 'manage:speed_range_list' %}"
+           class="nav-link{% if section == 'speed_ranges' %} active{% endif %}"
+           {% if section == 'speed_ranges' %}aria-current="page"{% endif %}>Speed ranges</a>
     </nav>
 
     {% for message in messages %}

@@ -1,5 +1,6 @@
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from js_asset import importmap
@@ -30,7 +31,7 @@ def _edit(request: HttpRequest, event: Event, ride: Ride) -> HttpResponse:
                 RideService().create_ride(form.instance, form.cleaned_data['speed_ranges'], request.user)
             else:
                 RideService().update_ride(ride, form.changes, request.user)
-        except (ValueError, ValidationError):
+        except (ValueError, ValidationError, IntegrityError):
             return _refuse(request, event)
 
         if is_new or form.changes:

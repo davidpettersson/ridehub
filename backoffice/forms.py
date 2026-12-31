@@ -6,13 +6,13 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django_fsm import TransitionNotAllowed
 
-from .models import Event, Ride
+from .models import LATEST_DATE, Event, Ride
 from .widgets import EndsAtWidget, RegistrationClosesAtWidget
 
 
 def validate_duplicate_date(value: date) -> None:
     today = timezone.localdate()
-    if not today - timedelta(days=366) <= value <= today + Event.LATEST_START:
+    if not today - timedelta(days=366) <= value <= today + LATEST_DATE:
         raise ValidationError('Enter a date between a year ago and five years from now.')
 
 

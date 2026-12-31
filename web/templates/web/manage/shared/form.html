@@ -1,0 +1,52 @@
+{% extends 'web/manage/_base.html' %}
+{% block manage_title %}{% if is_new %}New {{ singular }}{% else %}Edit {{ record }}{% endif %}{% endblock %}
+{% block manage_head %}{% if importmap %}{% include 'web/manage/_editor_head.html' %}{% endif %}{% endblock %}
+{% block manage_content %}
+<div class="row">
+    <div class="col-12 col-lg-8">
+        <h1 class="fs-2 fw-bold mb-3">{% if is_new %}New {{ singular }}{% else %}{{ record }}{% endif %}</h1>
+
+        {% if preview %}
+        <section class="mb-4" aria-label="Preview">
+            <p class="mb-2">This is how it will look. It isn't saved yet.</p>
+            {% include 'web/components/_announcement.html' with announcement=preview %}
+        </section>
+        {% endif %}
+
+        {% if usage.upcoming_events %}
+        <div class="alert alert-info">
+            Changes here show up in <strong>{{ usage.upcoming_events }} upcoming event{{ usage.upcoming_events|pluralize }}</strong>, and in past events too.
+            {% if usage.riders %}{{ usage.riders }} registered rider{{ usage.riders|pluralize }} chose it and won't be told.{% endif %}
+        </div>
+        {% elif usage.events %}
+        <div class="alert alert-info">No upcoming events use this, but changes here also show up in earlier ones.</div>
+        {% endif %}
+        {% if record.deleted %}
+        <div class="alert alert-warning">This route is gone from Ride with GPS, so new rides can't use it.</div>
+        {% elif record.last_imported_at %}
+        <div class="alert alert-info">This route is imported from Ride with GPS, and an import can replace what you change here. If you change its link, the next import adds it again as a new route.</div>
+        {% endif %}
+
+        {% url list_url as back_url %}
+        {% include 'web/manage/_form.html' with submit_label='Save' back_label="Don't save" cancel_url=back_url %}
+
+        {% if section == 'programs' or section == 'routes' %}
+        {% if record and not record.deleted %}
+        <form method="post" action="{% url archive_url record.id %}" class="mt-4">
+            {% csrf_token %}
+            {% if record.archived %}
+            <button type="submit" name="archived" value="no" class="btn btn-outline-secondary btn-sm rounded-pill">Use again</button>
+            {% else %}
+            <button type="submit" name="archived" value="yes" class="btn btn-outline-secondary btn-sm rounded-pill"><i class="bi bi-archive me-2"></i>Archive</button>
+            <span class="small text-muted ms-2">Existing events keep it.</span>
+            {% endif %}
+        </form>
+        {% endif %}
+        {% elif is_deletable %}
+        <div class="mt-4">
+            <a href="{% url delete_url record.id %}" class="btn btn-outline-danger btn-sm rounded-pill"><i class="bi bi-trash me-2"></i>Delete</a>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,11 @@
+{% extends 'web/manage/_base.html' %}
+{% block manage_title %}Delete {{ record }}{% endblock %}
+{% block manage_content %}
+<h1 class="fs-2 fw-bold mb-3">Delete {{ record }}?</h1>
+<p>This can't be undone.</p>
+<form method="post" class="d-flex flex-wrap gap-2">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-danger">Delete the {{ singular }}</button>
+    <a href="{% url edit_url record.id %}" class="btn btn-outline-secondary">Keep it</a>
+</form>
+{% endblock %}

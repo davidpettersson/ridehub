@@ -1,7 +1,10 @@
+from datetime import timedelta
+
 from django.contrib.auth.models import AnonymousUser, User
 from django.test import SimpleTestCase
 from django.urls import reverse
 
+from backoffice.models import Announcement, Program, Route, SpeedRange
 from backoffice.services.management_access_service import ManagementAccessService
 from web import manage_urls
 from web.tests.views.manage.base import BaseManageTestCase
@@ -13,9 +16,15 @@ class ManagementAccessTests(BaseManageTestCase):
         self.event = self._create_event()
         self.ride = self._create_ride(self.event)
         self.registration = self._create_registration(self.event, ride=self.ride)
+        Route.objects.create(id=77, name='Hidden Route')
+        Program.objects.create(id=77, name='Hidden Program')
+        SpeedRange.objects.create(id=77, lower_limit=40)
+        Announcement.objects.create(
+            id=77, title='Hidden Announcement', text='Soon', begin_at=self.now, end_at=self.now + timedelta(days=1))
         self.url_arguments = {
             'event_id': self.event.id,
             'ride_id': self.ride.id,
+            'record_id': 77,
         }
 
     def _all_urls(self):
@@ -49,6 +58,7 @@ class ManagementAccessTests(BaseManageTestCase):
             self.assertContains(
                 response, "You don't have access to the management pages", status_code=403)
             self.assertNotContains(response, self.event.name, status_code=403)
+            self.assertNotContains(response, 'Hidden', status_code=403)
 
         self._assert_everywhere(check)
 
