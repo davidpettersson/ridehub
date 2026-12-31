@@ -226,6 +226,8 @@ class RegistrationService:
 
             if registration.event.state != Event.STATE_LIVE:
                 return self._refuse_verification(registration)
+            if not registration.event.has_capacity_available:
+                return self._decline_late_verification(registration)
 
             logger.info(
                 "Expired verification link followed for registration %d (event %s, id=%d); resending",
@@ -256,6 +258,8 @@ class RegistrationService:
 
             if registration.event.state != Event.STATE_LIVE:
                 return self._refuse_verification(registration)
+            if not registration.event.has_capacity_available:
+                return self._decline_late_verification(registration)
 
             registration.confirm()
             registration.save()
@@ -280,6 +284,14 @@ class RegistrationService:
             registration.id, registration.event_id, registration.event.state,
         )
         return None, 'cancelled' if registration.event.cancelled else 'unavailable'
+
+    @staticmethod
+    def _decline_late_verification(registration: Registration) -> tuple[Registration, str]:
+        logger.info(
+            "Verification link for registration %d declined because event %d is full",
+            registration.id, registration.event_id,
+        )
+        return registration, 'full'
 
     def email_matches_account(self, registration: Registration) -> bool:
         return lower_email(registration.email) == lower_email(registration.user.email)

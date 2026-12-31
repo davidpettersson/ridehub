@@ -1,3 +1,4 @@
+import time
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -9,7 +10,7 @@ from django.db.models import QuerySet
 from django.test import TransactionTestCase
 from django.utils import timezone
 
-from backoffice.models import Event, Program, Registration
+from backoffice.models import Event, Program, Registration, UserProfile
 from backoffice.services.registration_service import (
     VERIFICATION_TOKEN_SALT,
     EventChangedError,
@@ -131,6 +132,74 @@ class RegistrationRaceTests(TransactionTestCase):
         # Assert
         self.assertIsNone(error)
         self.assertEqual(registration.state, Registration.STATE_CONFIRMED)
+
+    def _fill_event(self):
+        Event.objects.update(registration_limit=1)
+        return Registration.objects.create(
+            event=self.event, name='Early Rider', first_name='Early', last_name='Rider',
+            email='early@example.com', state=Registration.STATE_CONFIRMED)
+
+    def test_link_followed_after_the_event_filled_up_is_declined(self):
+        # Arrange
+        self._register()
+        early = self._fill_event()
+        late = Registration.objects.get(state=Registration.STATE_UNVERIFIED)
+        token = TimestampSigner(salt=VERIFICATION_TOKEN_SALT).sign(str(late.id))
+        mail.outbox.clear()
+
+        for age in (0, 86401):
+            with self.subTest(age=age):
+                # Act
+                with patch('django.core.signing.time.time', return_value=time.time() + age):
+                    registration, error = self.service.verify_registration(token)
+
+                # Assert
+                self.assertEqual((registration, error), (late, 'full'))
+                self.assertEqual(
+                    list(Registration.objects.filter(state=Registration.STATE_CONFIRMED)), [early])
+                self.assertFalse(UserProfile.objects.get(user=late.user).email_verified)
+                self.assertEqual(mail.outbox, [])
+
+    def test_event_that_fills_up_while_a_link_is_followed(self):
+        # Arrange
+        self._register()
+        mail.outbox.clear()
+
+        # Act
+        with self._change_when_locked(registration_limit=0):
+            _, error = self.service.verify_registration(self._token())
+
+        # Assert
+        self.assertEqual(error, 'full')
+        self.assertEqual(self._confirmed(), 0)
+        self.assertEqual(mail.outbox, [])
+
+    def test_a_declined_rider_can_still_confirm_when_a_spot_opens_up(self):
+        # Arrange
+        self._register()
+        token = self._token()
+        early = self._fill_event()
+        self.service.verify_registration(token)
+        self.service.staff_withdraw(early, self.staff)
+
+        # Act
+        registration, error = self.service.verify_registration(token)
+
+        # Assert
+        self.assertIsNone(error)
+        self.assertEqual(registration.state, Registration.STATE_CONFIRMED)
+
+    def test_the_last_spot_can_be_confirmed(self):
+        # Arrange
+        self._register()
+        Event.objects.update(registration_limit=1)
+
+        # Act
+        registration, error = self.service.verify_registration(self._token())
+
+        # Assert
+        self.assertIsNone(error)
+        self.assertEqual(self._confirmed(), 1)
 
     def test_event_cancelled_while_staff_add_a_rider(self):
         # Act & Assert

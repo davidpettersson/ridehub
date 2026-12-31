@@ -4,6 +4,7 @@ from datetime import timedelta
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.exceptions import ValidationError
+from django.core.signing import TimestampSigner
 from django.db import connections
 from django.test import TransactionTestCase, skipUnlessDBFeature
 from django.utils import timezone
@@ -11,7 +12,9 @@ from django_fsm import TransitionNotAllowed
 
 from backoffice.models import Event, EventNotification, Program, Registration, Ride, Route, SpeedRange
 from backoffice.services.event_service import EventService
-from backoffice.services.registration_service import RegistrationDetail, RegistrationResult, RegistrationService
+from backoffice.services.registration_service import (
+    VERIFICATION_TOKEN_SALT, RegistrationDetail, RegistrationResult, RegistrationService,
+)
 from backoffice.services.ride_service import RideService
 from backoffice.services.shared_record_service import SharedRecordService
 from backoffice.services.user_service import UserDetail
@@ -37,10 +40,10 @@ class SimultaneousChangesTests(TransactionTestCase):
             'registration_closes_at': starts_at, 'ride_leaders_wanted': True,
             'requires_emergency_contact': False, 'requires_membership': False, **fields})
 
-    def _create_registration(self, event, rider):
+    def _create_registration(self, event, rider, state=Registration.STATE_CONFIRMED):
         registration = Registration.objects.create(
             event=event, user=rider, name='Rider Example', first_name='Rider', last_name='Example',
-            email=rider.email, phone='+16135550100', state=Registration.STATE_CONFIRMED)
+            email=rider.email, phone='+16135550100', state=state)
         return registration
 
     def _detail(self, ride_leader_preference='n', ride=None, speed_range=None):
@@ -119,6 +122,24 @@ class SimultaneousChangesTests(TransactionTestCase):
                     results, [RegistrationResult.VERIFICATION_REQUIRED] + [RegistrationResult.DUPLICATE] * 2)
                 self.assertEqual(User.objects.filter(email=user_detail.email).count(), 1)
                 self.assertEqual(event.registration_set.count(), 1)
+
+    def test_links_followed_together_do_not_exceed_the_limit(self):
+        for number in range(ROUNDS):
+            with self.subTest(round=number):
+                # Arrange
+                event = self._create_event(registration_limit=2)
+                signer = TimestampSigner(salt=VERIFICATION_TOKEN_SALT)
+                tokens = [
+                    signer.sign(str(self._create_registration(event, rider, Registration.STATE_UNVERIFIED).id))
+                    for rider in self.riders]
+
+                # Act
+                results = self._run_together(*[
+                    lambda token=token: RegistrationService().verify_registration(token)[1] for token in tokens])
+
+                # Assert
+                self.assertCountEqual(results, [None, None, 'full', 'full'])
+                self.assertEqual(event.registration_count, 2)
 
     def test_a_withdrawal_wins_from_a_simultaneous_edit(self):
         for number in range(ROUNDS):

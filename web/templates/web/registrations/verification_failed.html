@@ -35,6 +35,20 @@
                     <p class="text-secondary mb-3">
                         The organizers have paused registration for this event, so you are not registered for it yet. If it opens again, you can register from the event page.
                     </p>
+                    {% elif reason == "full" %}
+                    <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-danger bg-opacity-10 mb-4" style="width: 64px; height: 64px;">
+                        <i class="bi bi-person-x text-danger fs-2"></i>
+                    </div>
+
+                    <h1 class="fs-4 fw-bold mb-3">You're Not Registered</h1>
+
+                    <p class="text-secondary mb-3">
+                        <strong>{{ event.name }}</strong> on {{ event.starts_at|date:"l, F j" }} filled up before you confirmed your email address, so your registration was declined.
+                    </p>
+
+                    <p class="text-secondary mb-3">
+                        A spot is only yours once you confirm. If one opens up, you can register again from the <a href="{% url 'event_detail' event.id %}">event page</a>.
+                    </p>
                     {% else %}
                     <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-danger bg-opacity-10 mb-4" style="width: 64px; height: 64px;">
                         <i class="bi bi-x-lg text-danger fs-2"></i>
