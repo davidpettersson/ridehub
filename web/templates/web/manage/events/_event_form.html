@@ -1,5 +1,5 @@
 {% load dict_filters %}
-<form method="post" novalidate>
+<form method="post" novalidate autocomplete="off">
     {% csrf_token %}
     {% if form.instance.pk %}<input type="hidden" name="shown_values" value="{{ form.shown_values }}">{% endif %}
     {% if form.errors %}

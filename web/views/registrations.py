@@ -3,7 +3,7 @@ import logging
 from django.contrib.auth import login, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
-from django.http import HttpResponse, HttpRequest, HttpResponseRedirect, HttpResponseBadRequest
+from django.http import HttpResponse, HttpRequest, HttpResponseRedirect, HttpResponseBadRequest, QueryDict
 from django.shortcuts import render, get_object_or_404, redirect
 from waffle import flag_is_active
 
@@ -94,6 +94,14 @@ def _get_user_details(form: RegistrationForm) -> UserDetail:
     )
 
 
+def _with_new_contact_fields(request: HttpRequest, shown_form: RegistrationForm, initial_data: dict) -> QueryDict:
+    data = request.POST.copy()
+    for name in EMERGENCY_CONTACT_FIELDS:
+        if name not in shown_form.fields:
+            data[name] = initial_data.get(name) or ''
+    return data
+
+
 def registration_create(request: HttpRequest, event_id: int) -> HttpResponseRedirect | HttpResponse:
     event = get_object_or_404(Event.objects.not_archived(), id=event_id)
     registration_service = RegistrationService()
@@ -153,7 +161,9 @@ def registration_create(request: HttpRequest, event_id: int) -> HttpResponseRedi
                     acting_user=request.user if request.user.is_authenticated else None)
             except EventChangedError:
                 event = get_object_or_404(Event.objects.not_archived(), id=event_id)
-                form = RegistrationForm(request.POST, event=event, user=user, initial=initial_data)
+                form = RegistrationForm(
+                    _with_new_contact_fields(request, form, initial_data), event=event, user=user,
+                    initial=initial_data)
                 form.add_error(None, EVENT_CHANGED_MESSAGE)
                 result = None
 
@@ -274,10 +284,20 @@ def registration_edit(request: HttpRequest, registration_id: int) -> HttpRespons
     )
 
     if request.method == 'POST' and form.is_valid():
-        registration_service.edit_registration(
-            registration, request.user, _get_registration_detail(form)
-        )
-        return redirect(redirect_target or 'profile')
+        try:
+            registration_service.edit_registration(
+                registration, request.user, _get_registration_detail(form)
+            )
+            return redirect(redirect_target or 'profile')
+        except EventChangedError:
+            registration = get_object_or_404(Registration.objects.select_related('event'), id=registration.id)
+            event = registration.event
+            form = RegistrationEditForm(
+                request.POST, event=event, registration=registration, initial=_get_edit_initial(registration))
+            form.add_error(None, EVENT_CHANGED_MESSAGE)
+        except ValueError:
+            logger.info("Registration %d could no longer be edited", registration.id)
+            return redirect('profile')
 
     selected_ride_id = _submitted_selection(request, 'ride', registration.ride_id)
     selected_speed_range_id = _submitted_selection(

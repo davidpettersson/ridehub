@@ -293,6 +293,12 @@ class RegistrationEditForm(EventRegistrationFieldsMixin, forms.Form):
                 required=False,
             )
 
+        if registration is not None and registration_service.is_membership_answer_missing(registration):
+            self.fields['prospective_member'] = forms.BooleanField(
+                label="I am not (yet) a member",
+                required=False,
+            )
+
         self._apply_widget_classes()
 
 

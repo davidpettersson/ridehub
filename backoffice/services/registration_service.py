@@ -2,7 +2,7 @@ import hashlib
 import logging
 import random
 import string
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from django.contrib.auth.models import User
@@ -109,6 +109,8 @@ class RegistrationService:
         registration.phone = user_detail.phone
 
         if event.has_rides:
+            self._refuse_unavailable_choices(
+                event, registration_detail.ride, registration_detail.speed_range_preference)
             registration.ride = registration_detail.ride
             registration.speed_range_preference = registration_detail.speed_range_preference
         else:
@@ -318,7 +320,7 @@ class RegistrationService:
         with transaction.atomic():
             current = Event.objects.select_for_update().get(pk=event.pk)
             if current.state == Event.STATE_LIVE:
-                self._refuse_changed_requirements(event, current)
+                self._refuse_changed_requirements(event, current, asks_membership=True)
             result, registration = self._save_registration(
                 current, user, user_detail, registration_detail, request_detail, acting_user)
 
@@ -329,9 +331,26 @@ class RegistrationService:
 
         return result
 
-    def _refuse_changed_requirements(self, event: Event, current: Event) -> None:
-        if self.get_event_requirements(current) != self.get_event_requirements(event):
+    def _refuse_changed_requirements(self, event: Event, current: Event, asks_membership: bool = False) -> None:
+        before, after = self.get_event_requirements(event), self.get_event_requirements(current)
+        if not asks_membership:
+            before = replace(before, requires_membership=after.requires_membership)
+        if before != after:
             raise EventChangedError(f'Event {event.id} asks for different details now.')
+
+    def _refuse_unavailable_choices(self, event: Event, ride: Ride | None, speed_range: SpeedRange | None,
+                                    registration: Registration | None = None) -> None:
+        if ride is not None:
+            ride = self.get_rides_for_event(event, registration).filter(pk=ride.pk).first()
+        if self.validate_registration_selections(event, ride, speed_range):
+            raise EventChangedError(f'Event {event.id} no longer offers the chosen ride and speed range.')
+
+    @staticmethod
+    def _lock_registration(registration: Registration) -> Registration:
+        event = Event.objects.select_for_update().get(pk=registration.event_id)
+        current = Registration.objects.select_for_update().get(pk=registration.pk)
+        current.event = event
+        return current
 
     def _save_registration(self, event: Event, user: User, user_detail: UserDetail,
                            registration_detail: RegistrationDetail, request_detail: RequestDetail | None,
@@ -345,6 +364,11 @@ class RegistrationService:
                 f"User {user.id} attempted to register for event {event.name} (id={event.id}) but already has a completed registration"
             )
             return RegistrationResult.DUPLICATE, None
+
+        allowed, reason = self.is_registration_allowed(event)
+        if not allowed:
+            logger.info("Registration for event %d refused: %s", event.id, reason)
+            return RegistrationResult.UNAVAILABLE, None
 
         pending = self.find_pending_verification(user, event)
 
@@ -536,13 +560,15 @@ class RegistrationService:
         return errors
 
     def withdraw_registration(self, registration: Registration, user: User) -> None:
-        allowed, reason = self.is_registration_withdrawable(registration)
+        with transaction.atomic():
+            registration = self._lock_registration(registration)
+            allowed, reason = self.is_registration_withdrawable(registration)
 
-        if not allowed:
-            raise ValueError(reason)
+            if not allowed:
+                raise ValueError(reason)
 
-        registration.withdraw()
-        registration.save()
+            registration.withdraw()
+            registration.save()
 
         logger.info(
             "User %d withdrew registration %d from event %s (id=%d)",
@@ -555,13 +581,15 @@ class RegistrationService:
         self._send_withdrawal_email(registration, withdrawn_by_organizer=False)
 
     def staff_withdraw(self, registration: Registration, staff_user) -> None:
-        if registration.state not in [Registration.STATE_CONFIRMED, Registration.STATE_UNVERIFIED]:
-            raise ValueError(f"Cannot withdraw registration in state '{registration.state}'")
+        with transaction.atomic():
+            registration = self._lock_registration(registration)
+            if registration.state not in [Registration.STATE_CONFIRMED, Registration.STATE_UNVERIFIED]:
+                raise ValueError(f"Cannot withdraw registration in state '{registration.state}'")
 
-        was_confirmed = registration.state == Registration.STATE_CONFIRMED
+            was_confirmed = registration.state == Registration.STATE_CONFIRMED
 
-        registration.withdraw()
-        registration.save()
+            registration.withdraw()
+            registration.save()
 
         logger.info(
             "Staff user %d withdrew registration %d from event %s (id=%d)",
@@ -646,26 +674,30 @@ class RegistrationService:
         if not changed_fields:
             return []
 
-        with transaction.atomic():
-            self._create_snapshot(registration, actor, changed_fields)
+        self._create_snapshot(registration, actor, changed_fields)
 
-            for field_name, value in fields.items():
-                setattr(registration, field_name, value)
+        for field_name, value in fields.items():
+            setattr(registration, field_name, value)
 
-            if 'first_name' in changed_fields or 'last_name' in changed_fields:
-                registration.name = f"{registration.first_name} {registration.last_name}"
+        if 'first_name' in changed_fields or 'last_name' in changed_fields:
+            registration.name = f"{registration.first_name} {registration.last_name}"
 
-            registration.full_clean(exclude=['state'])
-            registration.save()
+        registration.full_clean(exclude=['state'])
+        registration.save()
 
-            self.audit_service.log(actor, action, target=registration)
+        self.audit_service.log(actor, action, target=registration)
 
         return changed_fields
 
     def staff_update_registration(self, registration: Registration, staff_user, **fields) -> list[str]:
-        changed_fields = self._apply_registration_changes(
-            registration, staff_user, 'staff_edited', fields
-        )
+        with transaction.atomic():
+            current = self._lock_registration(registration)
+            self._refuse_changed_requirements(registration.event, current.event)
+            if current.event.has_rides:
+                self._refuse_unavailable_choices(
+                    current.event, fields.get('ride', current.ride),
+                    fields.get('speed_range_preference', current.speed_range_preference), current)
+            changed_fields = self._apply_registration_changes(current, staff_user, 'staff_edited', fields)
 
         if changed_fields:
             logger.info(
@@ -731,7 +763,14 @@ class RegistrationService:
             registration.withdrawable = self.is_registration_withdrawable(registration)[0]
         return registrations
 
-    def _editable_fields(self, event: Event, registration_detail: RegistrationDetail) -> dict:
+    def is_membership_answer_missing(self, registration: Registration) -> bool:
+        return (
+            registration.event.ask_prospective_member
+            and registration.prospective_member == Registration.ProspectiveMember.NOT_APPLICABLE
+        )
+
+    def _editable_fields(self, registration: Registration, registration_detail: RegistrationDetail) -> dict:
+        event = registration.event
         fields = {}
 
         if event.has_rides:
@@ -744,6 +783,9 @@ class RegistrationService:
         if event.ask_first_time_attendee:
             fields['first_time_attendee'] = registration_detail.first_time_attendee
 
+        if self.is_membership_answer_missing(registration):
+            fields['prospective_member'] = registration_detail.prospective_member
+
         if event.requires_emergency_contact:
             fields['emergency_contact_name'] = registration_detail.emergency_contact_name
             fields['emergency_contact_phone'] = registration_detail.emergency_contact_phone
@@ -752,15 +794,20 @@ class RegistrationService:
 
     def edit_registration(self, registration: Registration, user: User,
                           registration_detail: RegistrationDetail) -> list[str]:
-        allowed, reason = self.is_registration_editable(registration)
+        with transaction.atomic():
+            current = self._lock_registration(registration)
+            allowed, reason = self.is_registration_editable(current)
 
-        if not allowed:
-            raise ValueError(reason)
+            if not allowed:
+                raise ValueError(reason)
 
-        fields = self._editable_fields(registration.event, registration_detail)
-        changed_fields = self._apply_registration_changes(
-            registration, user, 'registration_edited', fields
-        )
+            self._refuse_changed_requirements(registration.event, current.event)
+            if current.event.has_rides:
+                self._refuse_unavailable_choices(
+                    current.event, registration_detail.ride, registration_detail.speed_range_preference, current)
+
+            fields = self._editable_fields(current, registration_detail)
+            changed_fields = self._apply_registration_changes(current, user, 'registration_edited', fields)
 
         if changed_fields:
             logger.info(

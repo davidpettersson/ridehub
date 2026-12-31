@@ -63,7 +63,10 @@ def registration_withdraw(request: HttpRequest, registration_id: int) -> HttpRes
                 extra={'registration': registration.id, 'reason': reason},
             )
         else:
-            registration_service.withdraw_registration(registration, request.user)
+            try:
+                registration_service.withdraw_registration(registration, request.user)
+            except ValueError:
+                logger.info("Registration %d could no longer be withdrawn", registration.id)
 
     target = request.POST.get('next')
     if target and url_has_allowed_host_and_scheme(
