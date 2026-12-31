@@ -3,6 +3,7 @@ from django.contrib.auth.models import User
 from audit.models import AuditEvent
 from audit.services import AuditService
 from backoffice.models import Event
+from backoffice.services.management_access_service import ManagementAccessService
 
 CONTACT_FIELDS = ('email', 'phone', 'emergency_contact_name', 'emergency_contact_phone')
 EMAIL_FIELDS = ('email',)
@@ -35,6 +36,6 @@ class ContactAccessService:
         roles = []
         if is_ride_leader:
             roles.append(ROLE_RIDE_LEADER)
-        if viewer.is_staff:
+        if ManagementAccessService().can_manage_registrations(viewer):
             roles.append(ROLE_STAFF)
         return roles

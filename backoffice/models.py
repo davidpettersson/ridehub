@@ -983,6 +983,9 @@ class Registration(models.Model):
     def __str__(self):
         return f"{self.name} for {self.event}"
 
+    class Meta:
+        permissions = [('manage_registrations', 'Can manage registrations')]
+
     def _has_saved_ride(self, ride: 'Ride') -> bool:
         return self.pk is not None and Registration.objects.filter(pk=self.pk, ride=ride).exists()
 

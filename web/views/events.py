@@ -17,6 +17,7 @@ from backoffice.models import Event, Registration
 from backoffice.services.contact_access_service import ContactAccessService
 from backoffice.services.event_service import EventService
 from backoffice.services.forecast_summary import summarize
+from backoffice.services.management_access_service import ManagementAccessService
 from backoffice.services.registration_service import RegistrationService
 from web.filters import PublicRegistrationFilter
 from web.tables import PublicRegistrationTable
@@ -25,7 +26,7 @@ from web.tables import PublicRegistrationTable
 def _registrations_visible(event, user):
     if event.registrations_available:
         return True
-    return user.is_authenticated and user.is_staff
+    return ManagementAccessService().can_manage_registrations(user)
 
 
 def _is_confirmed_ride_leader(event_id, user):
@@ -39,8 +40,8 @@ def _is_confirmed_ride_leader(event_id, user):
     ).exists()
 
 
-def _viewer_can_see_all_names(event_id, user):
-    if user.is_authenticated and user.is_staff:
+def _can_access_rider_contacts(event_id, user):
+    if ManagementAccessService().can_manage_registrations(user):
         return True
     return _is_confirmed_ride_leader(event_id, user)
 
@@ -139,7 +140,7 @@ def _get_rides_with_riders_for_event(event_id: int, viewer) -> dict:
     RegistrationService().mask_hidden_names(
         registrations,
         viewer_is_authenticated=viewer.is_authenticated,
-        viewer_is_privileged=_viewer_can_see_all_names(event_id, viewer),
+        viewer_is_privileged=_can_access_rider_contacts(event_id, viewer),
     )
 
     rides_data = _initialize_rides_structure(event)
@@ -191,6 +192,7 @@ def event_detail(request: HttpRequest, event_id: int) -> HttpResponse:
         'user_is_registered': user_registration is not None,
         'user_registration': user_registration,
         'registrations_available': _registrations_visible(event, request.user),
+        'can_manage_registrations': ManagementAccessService().can_manage_registrations(request.user),
     }
 
     return render(request, 'web/events/detail.html', context)
@@ -277,12 +279,12 @@ def event_list(request: HttpRequest) -> HttpResponse:
 def _build_registrations_context(request, event, contacts_revealed):
     is_ride_leader = _is_confirmed_ride_leader(event.id, request.user)
 
-    is_staff = request.user.is_authenticated and request.user.is_staff
-    can_access_rider_contacts = is_ride_leader or is_staff
+    can_manage_registrations = ManagementAccessService().can_manage_registrations(request.user)
+    can_access_rider_contacts = is_ride_leader or can_manage_registrations
     can_reveal_contacts = can_access_rider_contacts
 
     visible_states = [Registration.STATE_CONFIRMED]
-    if is_staff:
+    if can_manage_registrations:
         visible_states.append(Registration.STATE_UNVERIFIED)
 
     all_riders = Registration.objects.filter(
@@ -340,6 +342,7 @@ def _build_registrations_context(request, event, contacts_revealed):
         'filter': registration_filter,
         'filter_clear_url': reverse('riders_list', args=[event.id]),
         'is_ride_leader': is_ride_leader,
+        'can_manage_registrations': can_manage_registrations,
         'can_access_rider_contacts': can_access_rider_contacts,
         'can_reveal_contacts': can_reveal_contacts,
         'contacts_revealed': contacts_revealed,
@@ -388,7 +391,7 @@ def event_emergency_contacts(request: HttpRequest, event_id: int) -> HttpRespons
     if not _registrations_visible(event, request.user):
         return redirect('riders_list', event_id=event_id)
 
-    if not _is_confirmed_ride_leader(event_id, request.user) and not request.user.is_staff:
+    if not _can_access_rider_contacts(event_id, request.user):
         raise PermissionDenied
 
     if not request.headers.get('HX-Request'):
@@ -408,7 +411,7 @@ def event_registrations_print(request: HttpRequest, event_id: int) -> HttpRespon
     if not _registrations_visible(event, request.user):
         return redirect('riders_list', event_id=event_id)
 
-    if not _is_confirmed_ride_leader(event_id, request.user) and not request.user.is_staff:
+    if not _can_access_rider_contacts(event_id, request.user):
         raise PermissionDenied
 
     context = _build_registrations_context(request, event, contacts_revealed=True)
@@ -423,7 +426,7 @@ def event_emails(request: HttpRequest, event_id: int) -> HttpResponse:
     event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
     is_ride_leader = _is_confirmed_ride_leader(event_id, request.user)
-    if not is_ride_leader and not request.user.is_staff:
+    if not is_ride_leader and not ManagementAccessService().can_manage_registrations(request.user):
         raise PermissionDenied
 
     ride_leaders_only = request.GET.get('type') == 'leaders'

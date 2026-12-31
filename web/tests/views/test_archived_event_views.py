@@ -10,6 +10,7 @@ from backoffice.models import Event, Program, Registration, Ride, Route
 from backoffice.services.registration_alert_service import RegistrationAlertService
 from backoffice.services.registration_service import VERIFICATION_TOKEN_SALT, RegistrationService
 from backoffice.services.reviews_service import ReviewsService
+from backoffice.tests.access import allow_managing_registrations
 
 EVENT_PAGES = (
     'event_detail', 'riders_list', 'event_emergency_contacts', 'event_registrations_print', 'event_emails',
@@ -26,6 +27,7 @@ class ArchivedEventTestCase(TestCase):
         self.leader = User.objects.create(username='leader@example.com', email='leader@example.com')
         self.member = User.objects.create(username='member@example.com', email='member@example.com')
         self.staff = User.objects.create(username='staff@example.com', email='staff@example.com', is_staff=True)
+        allow_managing_registrations(self.staff)
         self.registration = self._create_registration(self.event, self.leader)
 
     def _create_event(self, starts_at) -> Event:

@@ -2,7 +2,6 @@ import logging
 
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from django.conf import settings
-from django.contrib.auth.models import Group
 
 logger = logging.getLogger(__name__)
 
@@ -10,7 +9,6 @@ logger = logging.getLogger(__name__)
 class RideHubSocialAccountAdapter(DefaultSocialAccountAdapter):
     def _configure_obc_user(self, user):
         staff_domain = settings.AZURE_AD_STAFF_DOMAIN
-        staff_group = settings.AZURE_AD_STAFF_GROUP
 
         if not user.email.lower().endswith(staff_domain):
             logger.info(f"User {user.id} is not a {staff_domain} user, skipping staff configuration")
@@ -19,18 +17,6 @@ class RideHubSocialAccountAdapter(DefaultSocialAccountAdapter):
         logger.info(f"Configuring {staff_domain} user {user.id} as staff")
         if not user.is_staff:
             self._promote_to_staff(user)
-
-        try:
-            group = Group.objects.get(name=staff_group)
-        except Group.DoesNotExist:
-            logger.error(f"Group '{staff_group}' does not exist")
-            raise
-
-        if not user.groups.filter(name=staff_group).exists():
-            user.groups.add(group)
-            logger.info(f"Added user {user.id} to group '{staff_group}'")
-        else:
-            logger.info(f"User {user.id} already in group '{staff_group}'")
 
     def _promote_to_staff(self, user):
         user.is_staff = True

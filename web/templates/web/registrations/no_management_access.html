@@ -1,0 +1,10 @@
+{% extends 'web/_base_bootstrap.html' %}
+{% block title %}No access to registrations | RideHub{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-12 col-md-8 col-lg-6">
+        <div class="alert alert-warning">{% include 'web/registrations/_no_management_access.html' %}</div>
+        <a href="{% url 'manage:event_list' %}" class="btn btn-primary btn-sm rounded-pill">Back to managing events</a>
+    </div>
+</div>
+{% endblock %}

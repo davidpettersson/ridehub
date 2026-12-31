@@ -7,6 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from backoffice.models import Event, Program, Registration, Ride, Route, SpeedRange, UserProfile
+from backoffice.tests.access import allow_managing_registrations
 
 MASKED_NAME_PATTERN = re.compile(r'^[A-Z]·{3,6} [A-Z]·{3,6}$')
 
@@ -25,6 +26,7 @@ class BaseNameVisibilityTestCase(TestCase):
         self.staff_user = self._create_user('staff@example.com', 'Sam', 'Staff')
         self.staff_user.is_staff = True
         self.staff_user.save()
+        allow_managing_registrations(self.staff_user)
         self.leader_user = self._create_user('leader@example.com', 'Lea', 'Leader')
 
         self.program = Program.objects.create(name='Test Program')

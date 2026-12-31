@@ -60,8 +60,15 @@ Club board members and volunteers who have Microsoft 365 accounts can sign in di
 
 **Automatic permissions for @ottawabicycleclub.ca users**:
 - Automatically set as Django staff (`is_staff = True`)
-- Automatically added to the "Ride Administrators" group
-- This happens on every login, ensuring permissions stay in sync
+- Staff can use the management pages (`/manage`), but not see or change registrations
+- This happens on every login
+
+**Access to registrations**:
+- The permission "Can manage registrations" lets staff see and change riders' registrations
+- The "Ride Administrators" group has it. Admins decide who is in the group; signing in doesn't change it
+- Without the permission, staff see what any signed-in member sees. Ride leaders keep access to the
+  contact details for the rides they lead
+- `ManagementAccessService` holds these rules
 
 **Sessions end on promotion**:
 - When an account becomes staff for the first time, every session opened before that sign-in is ended

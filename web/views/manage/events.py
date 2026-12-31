@@ -5,6 +5,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from backoffice.models import Event
 from backoffice.services.event_management_service import EventManagementService
 from backoffice.services.event_notification_service import EventNotificationService
+from backoffice.services.management_access_service import ManagementAccessService
 from web.manage_forms import EventListFilterForm
 from web.views.manage.access import management_page
 
@@ -45,6 +46,7 @@ def event_detail(request: HttpRequest, event_id: int) -> HttpResponse:
         'notifications': EventNotificationService().summarize(event),
         'rides': event.active_rides.select_related('route').prefetch_related('speed_ranges'),
         'registration_counts': registration_counts,
+        'can_manage_registrations': ManagementAccessService().can_manage_registrations(request.user),
         'shows_registrations': takes_registrations or registration_counts.total > 0,
         'removed_rides': event.ride_set.filter(deleted=True),
         'history': service.fetch_history(event),

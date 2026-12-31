@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from audit.models import AuditEvent
 from backoffice.models import Event, Program, Registration, Ride, Route, SpeedRange
+from backoffice.tests.access import allow_managing_registrations
 
 
 class BaseManageTestCase(TestCase):
@@ -38,6 +39,7 @@ class BaseManageTestCase(TestCase):
             last_name='User',
             is_staff=True,
         )
+        allow_managing_registrations(self.staff_user)
 
         self.regular_user = User.objects.create_user(
             username='regular@example.com',
@@ -664,6 +666,7 @@ class StaffAddValidationWithEventRequirementsTests(TestCase):
             username='staff@example.com', email='staff@example.com',
             password='password123', is_staff=True,
         )
+        allow_managing_registrations(self.staff_user)
 
     def test_staff_add_without_emergency_contact_rejected(self):
         # Arrange
@@ -752,6 +755,7 @@ class StaffFirstTimeAttendeeTests(TestCase):
             username='staff@example.com', email='staff@example.com',
             password='password123', is_staff=True,
         )
+        allow_managing_registrations(self.staff_user)
         self.regular_user = User.objects.create_user(
             username='regular@example.com', email='regular@example.com',
             password='password123', first_name='Reg', last_name='User',
@@ -901,6 +905,7 @@ class StaffProspectiveMemberTests(TestCase):
             username='staff@example.com', email='staff@example.com',
             password='password123', is_staff=True,
         )
+        allow_managing_registrations(self.staff_user)
         self.regular_user = User.objects.create_user(
             username='regular@example.com', email='regular@example.com',
             password='password123', first_name='Reg', last_name='User',

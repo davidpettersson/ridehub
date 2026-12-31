@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from audit.models import AuditEvent
 from backoffice.models import Event, Program, Registration, Ride, SpeedRange, Route
+from backoffice.tests.access import allow_managing_registrations
 
 
 class BaseEventViewTestCase(TestCase):
@@ -31,6 +32,7 @@ class BaseEventViewTestCase(TestCase):
             first_name='Staff',
             is_staff=True
         )
+        allow_managing_registrations(self.staff_user)
 
         self.leader_user = User.objects.create_user(
             username='leader_user',
