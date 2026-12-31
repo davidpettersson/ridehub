@@ -15,6 +15,26 @@
                     <p class="text-secondary mb-3">
                         Your verification link has expired, but don't worry &mdash; we've sent a fresh one to your email. Please check your inbox.
                     </p>
+                    {% elif reason == "cancelled" %}
+                    <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-danger bg-opacity-10 mb-4" style="width: 64px; height: 64px;">
+                        <i class="bi bi-calendar-x text-danger fs-2"></i>
+                    </div>
+
+                    <h1 class="fs-4 fw-bold mb-3">Event Cancelled</h1>
+
+                    <p class="text-secondary mb-3">
+                        This event has been cancelled, so you are not registered for it.
+                    </p>
+                    {% elif reason == "unavailable" %}
+                    <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-warning bg-opacity-10 mb-4" style="width: 64px; height: 64px;">
+                        <i class="bi bi-pause-circle text-warning fs-2"></i>
+                    </div>
+
+                    <h1 class="fs-4 fw-bold mb-3">Registration Closed for Now</h1>
+
+                    <p class="text-secondary mb-3">
+                        The organizers have paused registration for this event, so you are not registered for it yet. If it opens again, you can register from the event page.
+                    </p>
                     {% else %}
                     <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-danger bg-opacity-10 mb-4" style="width: 64px; height: 64px;">
                         <i class="bi bi-x-lg text-danger fs-2"></i>
