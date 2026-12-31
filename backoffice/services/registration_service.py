@@ -297,12 +297,13 @@ class RegistrationService:
 
     def _adopt_pending_registration(self, registration: Registration, user_detail: UserDetail,
                                     registration_detail: RegistrationDetail,
-                                    request_detail: RequestDetail | None = None) -> Registration:
+                                    request_detail: RequestDetail | None, acting_user: User) -> Registration:
         self._assign_registration_fields(
             registration, registration.event, registration.user,
             user_detail, registration_detail, request_detail
         )
         registration.full_clean(exclude=['state'])
+        self.record_unsaved_changes(registration, acting_user)
         registration.confirm()
         registration.save()
         return registration
@@ -377,7 +378,8 @@ class RegistrationService:
                 logger.info(
                     f"User {user.id} signed in and confirmed pending registration {pending.id} for event {event.name} (id={event.id})"
                 )
-                self._adopt_pending_registration(pending, user_detail, registration_detail, request_detail)
+                self._adopt_pending_registration(
+                    pending, user_detail, registration_detail, request_detail, acting_user)
                 return RegistrationResult.CONFIRMED, pending
 
             logger.info(
@@ -660,9 +662,18 @@ class RegistrationService:
         for field_name in RegistrationSnapshot.SNAPSHOT_FIELDS:
             setattr(snapshot, field_name, getattr(registration, field_name))
 
-        snapshot.full_clean()
+        snapshot.full_clean(exclude=RegistrationSnapshot.SNAPSHOT_FIELDS)
         snapshot.save()
         return snapshot
+
+    def record_unsaved_changes(self, registration: Registration, actor: User) -> None:
+        saved = Registration.objects.get(pk=registration.pk)
+        changed_fields = [
+            field_name for field_name in RegistrationSnapshot.SNAPSHOT_FIELDS
+            if self._field_has_changed(saved, field_name, getattr(registration, field_name))
+        ]
+        if changed_fields:
+            self._create_snapshot(saved, actor, changed_fields)
 
     def _apply_registration_changes(self, registration: Registration, actor: User | None,
                                     action: str, fields: dict) -> list[str]:

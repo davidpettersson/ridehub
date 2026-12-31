@@ -1,12 +1,15 @@
 {% load django_tables2 %}
-<div class="d-flex gap-2 align-items-center">
-    <a href="{% url 'staff_registration_edit' record.event_id record.id %}" class="text-secondary small" title="Edit">
+<div class="d-flex align-items-center">
+    <a href="{% url 'staff_registration_edit' record.event_id record.id %}" class="text-secondary small p-2" title="Edit" aria-label="Edit {{ record.name }}">
         <i class="bi bi-pencil-fill"></i>
+    </a>
+    <a href="{% url 'staff_registration_history' record.event_id record.id %}" class="text-secondary small p-2" title="History" aria-label="History of {{ record.name }}">
+        <i class="bi bi-clock-history"></i>
     </a>
     {% if record.state == "confirmed" or record.state == "unverified" %}
     <form method="post" action="{% url 'staff_registration_withdraw' record.event_id record.id %}" style="display:inline" onsubmit="return confirm('Withdraw this registration?')">
         {% csrf_token %}
-        <button type="submit" class="btn btn-link text-secondary small p-0 border-0" title="Withdraw">
+        <button type="submit" class="btn btn-link text-secondary small p-2 border-0" title="Withdraw" aria-label="Withdraw {{ record.name }}">
             <i class="bi bi-x-circle-fill"></i>
         </button>
     </form>

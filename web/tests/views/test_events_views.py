@@ -130,7 +130,7 @@ class EventRegistrationsViewTests(BaseEventViewTestCase):
         self.assertTrue(response.context['can_reveal_contacts'])
         self.assertFalse(response.context['contacts_revealed'])
         self.assertNotContains(response, 'Emergency Contact')
-        self.assertNotContains(response, '123-456-7890')
+        self.assertNotContains(response, '1234567890')
         self.assertNotContains(response, 'mailto:regular@example.com')
         self.assertContains(response, '(hidden)')
         self.assertContains(response, 'Reveal contact details')
@@ -150,7 +150,7 @@ class EventRegistrationsViewTests(BaseEventViewTestCase):
         self.assertTrue(response.context['can_reveal_contacts'])
         self.assertFalse(response.context['contacts_revealed'])
         self.assertNotContains(response, 'Emergency Contact')
-        self.assertNotContains(response, '123-456-7890')
+        self.assertNotContains(response, '1234567890')
         self.assertNotContains(response, 'mailto:regular@example.com')
         self.assertContains(response, '(hidden)')
         self.assertContains(response, 'Reveal contact details')
@@ -169,7 +169,7 @@ class EventRegistrationsViewTests(BaseEventViewTestCase):
         self.assertFalse(response.context['can_access_rider_contacts'])
         # Check that specific private data is not exposed
         self.assertNotContains(response, 'Emergency Contact')  # The actual emergency contact name
-        self.assertNotContains(response, '123-456-7890')  # The actual emergency contact phone
+        self.assertNotContains(response, '1234567890')  # The actual emergency contact phone
         self.assertNotContains(response, 'mailto:regular@example.com')  # Email links
 
     def test_anonymous_access(self):
@@ -186,7 +186,7 @@ class EventRegistrationsViewTests(BaseEventViewTestCase):
         self.assertFalse(response.context['can_access_rider_contacts'])
         # Check that specific private data is not exposed
         self.assertNotContains(response, 'Emergency Contact')  # The actual emergency contact name
-        self.assertNotContains(response, '123-456-7890')  # The actual emergency contact phone
+        self.assertNotContains(response, '1234567890')  # The actual emergency contact phone
         self.assertNotContains(response, 'mailto:regular@example.com')  # Email links
 
     def _add_unverified_registration(self):
@@ -486,7 +486,8 @@ class EventEmergencyContactsViewTests(BaseEventViewTestCase):
         self.assertTemplateUsed(response, 'web/events/_registrations_list.html')
         self.assertTrue(response.context['contacts_revealed'])
         self.assertContains(response, 'Emergency Contact')
-        self.assertContains(response, '123-456-7890')
+        self.assertContains(response, 'href="tel:+11234567890"')
+        self.assertContains(response, '>1234567890</a>')
         self.assertContains(response, 'mailto:regular@example.com')
         self.assertNotContains(response, 'Reveal contact details')
 
@@ -611,7 +612,8 @@ class EventRegistrationsPrintViewTests(BaseEventViewTestCase):
         self.assertTemplateUsed(response, 'web/events/registrations_print.html')
         self.assertTrue(response.context['contacts_revealed'])
         self.assertContains(response, 'Emergency Contact')
-        self.assertContains(response, '123-456-7890')
+        self.assertContains(response, 'href="tel:+11234567890"')
+        self.assertContains(response, '>1234567890</a>')
         self.assertContains(response, 'mailto:regular@example.com')
 
     def test_staff_sees_printable_contacts(self):

@@ -227,8 +227,10 @@ class ManagePageAccessTests(BaseManageTestCase):
 
         # Assert
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Regular')
-        self.assertNotContains(response, 'Withdrawn')
+        listed = [row.record.user for row in response.context['table'].rows]
+        self.assertEqual(listed, [self.regular_user])
+        self.assertEqual(list(response.context['withdrawn']), [withdrawn_reg])
+        self.assertNotContains(response, 'withdrawn@example.com')
 
     def test_manage_page_includes_unverified_registrations(self):
         # Arrange

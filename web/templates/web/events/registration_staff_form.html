@@ -1,7 +1,7 @@
 {% extends 'web/_base_bootstrap.html' %}
 {% block title %}{{ form_title }} — {{ event.name }}{% endblock %}
 {% block content %}
-<div class="mb-4">
+<div class="mb-4" hx-history="false">
     <div class="mb-4">
         <a href="{% url 'event_registrations_manage' event.id %}"
            class="btn btn-outline-secondary btn-sm rounded-pill d-inline-flex align-items-center">
