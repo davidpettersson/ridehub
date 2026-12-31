@@ -29,21 +29,10 @@ def _registrations_visible(event, user):
     return ManagementAccessService().can_manage_registrations(user)
 
 
-def _is_confirmed_ride_leader(event_id, user):
-    if not user.is_authenticated:
-        return False
-    return Registration.objects.filter(
-        event_id=event_id,
-        user=user,
-        state=Registration.STATE_CONFIRMED,
-        ride_leader_preference=Registration.RideLeaderPreference.YES
-    ).exists()
-
-
 def _can_access_rider_contacts(event_id, user):
     if ManagementAccessService().can_manage_registrations(user):
         return True
-    return _is_confirmed_ride_leader(event_id, user)
+    return ContactAccessService().is_ride_leader(event_id, user)
 
 
 def _create_ride_structure(ride):
@@ -277,7 +266,7 @@ def event_list(request: HttpRequest) -> HttpResponse:
 
 
 def _build_registrations_context(request, event, contacts_revealed):
-    is_ride_leader = _is_confirmed_ride_leader(event.id, request.user)
+    is_ride_leader = ContactAccessService().is_ride_leader(event.id, request.user)
 
     can_manage_registrations = ManagementAccessService().can_manage_registrations(request.user)
     can_access_rider_contacts = is_ride_leader or can_manage_registrations
@@ -425,7 +414,7 @@ def event_registrations_print(request: HttpRequest, event_id: int) -> HttpRespon
 def event_emails(request: HttpRequest, event_id: int) -> HttpResponse:
     event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
-    is_ride_leader = _is_confirmed_ride_leader(event_id, request.user)
+    is_ride_leader = ContactAccessService().is_ride_leader(event_id, request.user)
     if not is_ride_leader and not ManagementAccessService().can_manage_registrations(request.user):
         raise PermissionDenied
 

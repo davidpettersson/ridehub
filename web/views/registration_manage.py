@@ -9,9 +9,10 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django_tables2 import RequestConfig
 
-from audit.services import AuditService
 from backoffice.models import Event, Registration
+from backoffice.services.contact_access_service import ContactAccessService
 from backoffice.services.management_access_service import ManagementAccessService
+from backoffice.services.registration_history_service import RegistrationHistoryService
 from backoffice.services.registration_service import (
     EventChangedError, EventClosedError, RegistrationDetail, RegistrationService,
 )
@@ -43,8 +44,6 @@ def event_registrations_manage(request: HttpRequest, event_id: int) -> HttpRespo
     if event.external_registration_url:
         return redirect('event_detail', event_id=event.id)
 
-    AuditService().log(request.user, 'registration_management_viewed', target=event)
-
     registrations = Registration.objects.filter(
         event_id=event_id,
         state__in=[Registration.STATE_CONFIRMED, Registration.STATE_UNVERIFIED],
@@ -65,7 +64,17 @@ def event_registrations_manage(request: HttpRequest, event_id: int) -> HttpRespo
     if not event.ask_prospective_member:
         exclude_columns.append('prospective_member')
 
-    table = RegistrationTable(registration_filter.qs, exclude=exclude_columns)
+    shown = registration_filter.qs
+    has_emergency_contacts = shown.exclude(emergency_contact_name='', emergency_contact_phone='').exists()
+    emergency_contacts_shown = request.method == 'POST' and has_emergency_contacts
+    shown_ids = [registration.id for registration in shown]
+    contact_access = ContactAccessService()
+    contact_access.log_registrations_listed(request.user, event, shown_ids)
+    if emergency_contacts_shown:
+        contact_access.log_emergency_contacts_shown(request.user, event, shown_ids)
+
+    table = RegistrationTable(
+        shown, exclude=exclude_columns, emergency_contacts_shown=emergency_contacts_shown)
     RequestConfig(request, paginate=False).configure(table)
 
     context = {
@@ -74,6 +83,9 @@ def event_registrations_manage(request: HttpRequest, event_id: int) -> HttpRespo
         'filter': registration_filter,
         'filter_clear_url': reverse('event_registrations_manage', args=[event_id]),
         'registrations_available': True,
+        'can_show_emergency_contacts': has_emergency_contacts and not emergency_contacts_shown,
+        'withdrawn': Registration.objects.filter(
+            event=event, state=Registration.STATE_WITHDRAWN).order_by('-withdrawn_at', '-id'),
         'has_ride_leaders': registrations.filter(
             ride_leader_preference=Registration.RideLeaderPreference.YES,
             state=Registration.STATE_CONFIRMED,
@@ -209,6 +221,7 @@ def staff_registration_edit(request: HttpRequest, event_id: int, registration_id
         if event.ask_prospective_member:
             initial['prospective_member'] = registration.prospective_member == Registration.ProspectiveMember.YES
         form = StaffRegistrationForm(initial=initial, event=event, registration=registration)
+        ContactAccessService().log_registration_opened(request.user, registration)
 
     context = {
         'event': event,
@@ -239,3 +252,19 @@ def staff_registration_withdraw(request: HttpRequest, event_id: int, registratio
         logger.info("Registration %d was already withdrawn", registration.id)
 
     return redirect('event_registrations_manage', event_id=event.id)
+
+
+@_registration_management
+def staff_registration_history(request: HttpRequest, event_id: int, registration_id: int) -> HttpResponse:
+    event = get_object_or_404(Event.objects.not_archived(), id=event_id)
+
+    if event.external_registration_url:
+        return redirect('event_detail', event_id=event.id)
+
+    registration = get_object_or_404(Registration, id=registration_id, event=event)
+
+    return render(request, 'web/events/registration_history.html', {
+        'event': event,
+        'registration': registration,
+        'history': RegistrationHistoryService().fetch_history(registration),
+    })

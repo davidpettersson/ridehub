@@ -1,0 +1,26 @@
+{% extends 'web/_base_bootstrap.html' %}
+{% block title %}History of {{ registration.name }} — {{ event.name }}{% endblock %}
+{% block content %}
+<div class="mb-4">
+    <a href="{% url 'event_registrations_manage' event.id %}"
+       class="btn btn-outline-secondary btn-sm rounded-pill d-inline-flex align-items-center">
+        <i class="bi bi-arrow-left me-2"></i> Back to manage registrations
+    </a>
+</div>
+<div class="text-muted small mb-2">{{ event.name }} · {{ event.starts_at|date:"l, F j" }}</div>
+<h1 class="fs-2 fw-bold mb-2 text-break">{{ registration.name }}</h1>
+<p>This registration is {{ registration.get_state_display|lower }}.</p>
+<div class="card shadow-sm">
+    <div class="card-body p-4">
+        <h2 class="fs-5 fw-medium">History</h2>
+        {% for entry in history %}
+        <div class="mb-2 text-break">
+            <div>{{ entry.description }}</div>
+            <div class="small text-muted">
+                {% if entry.actor %}{% firstof entry.actor.get_full_name 'Name not set' %} · {% endif %}{{ entry.happened_at|date:"M j, Y, g:i A" }}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

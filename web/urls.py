@@ -10,7 +10,7 @@ from web.views.pages import page_detail
 from web.views.profile import profile, registration_withdraw, profile_membership_number, profile_name_visibility
 from web.views.registration_manage import (
     event_registrations_manage, staff_registration_add,
-    staff_registration_edit, staff_registration_withdraw,
+    staff_registration_edit, staff_registration_history, staff_registration_withdraw,
 )
 from web.views.registrations import (
     registration_create, registration_edit, registration_submitted, membership_number_capture,
@@ -34,6 +34,7 @@ urlpatterns = [
     path('events/<int:event_id>/registrations/manage', event_registrations_manage, name='event_registrations_manage'),
     path('events/<int:event_id>/registrations/add', staff_registration_add, name='staff_registration_add'),
     path('events/<int:event_id>/registrations/<int:registration_id>/edit', staff_registration_edit, name='staff_registration_edit'),
+    path('events/<int:event_id>/registrations/<int:registration_id>/history', staff_registration_history, name='staff_registration_history'),
     path('events/<int:event_id>/registrations/<int:registration_id>/withdraw', staff_registration_withdraw, name='staff_registration_withdraw'),
     path('events/<int:event_id>/registrations/emergency-contacts', event_emergency_contacts, name='event_emergency_contacts'),
     path('events/<int:event_id>/registrations/emails', event_emails, name='event_emails'),

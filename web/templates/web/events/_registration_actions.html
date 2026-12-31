@@ -3,6 +3,9 @@
     <a href="{% url 'staff_registration_edit' record.event_id record.id %}" class="text-secondary small" title="Edit">
         <i class="bi bi-pencil-fill"></i>
     </a>
+    <a href="{% url 'staff_registration_history' record.event_id record.id %}" class="text-secondary small" title="History" aria-label="History of {{ record.name }}">
+        <i class="bi bi-clock-history"></i>
+    </a>
     {% if record.state == "confirmed" or record.state == "unverified" %}
     <form method="post" action="{% url 'staff_registration_withdraw' record.event_id record.id %}" style="display:inline" onsubmit="return confirm('Withdraw this registration?')">
         {% csrf_token %}

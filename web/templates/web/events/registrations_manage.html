@@ -13,6 +13,14 @@
             <i class="bi bi-plus-circle me-2"></i> Add registration
         </a>
         {% endif %}
+        {% if can_show_emergency_contacts %}
+        <form method="post" hx-boost="false">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill d-inline-flex align-items-center">
+                <i class="bi bi-shield-exclamation me-2"></i> Show emergency contacts
+            </button>
+        </form>
+        {% endif %}
         {% include 'web/events/_copy_emails_buttons.html' %}
         {% endif %}
     </div>
@@ -40,6 +48,23 @@
             </div>
         </div>
     </div>
+
+    {% if withdrawn %}
+    <details class="card shadow-sm mt-4">
+        <summary class="p-3 fw-medium">Withdrawn ({{ withdrawn|length }})</summary>
+        <ul class="list-unstyled px-3 mb-3">
+            {% for registration in withdrawn %}
+            <li class="mb-2">
+                {{ registration.name }}
+                <span class="small text-muted">
+                    {% if registration.withdrawn_at %}· withdrew {{ registration.withdrawn_at|date:"M j, Y, g:i A" }}{% endif %}
+                    · <a href="{% url 'staff_registration_history' event.id registration.id %}" aria-label="History of {{ registration.name }}">History</a>
+                </span>
+            </li>
+            {% endfor %}
+        </ul>
+    </details>
+    {% endif %}
     {% endif %}
 </div>
 {% endblock %}

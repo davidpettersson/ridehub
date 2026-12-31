@@ -5,7 +5,9 @@ Ride leaders, and staff with the permission "Can manage registrations", can view
 
 | Action | Recorded when |
 |--------|---------------|
-| `emergency_contacts_revealed` | "Reveal contact details" is used |
+| `emergency_contacts_revealed` | "Reveal contact details" is used on the riders page, or "Show emergency contacts" on "Manage registrations" |
+| `registration_management_viewed` | "Manage registrations" is opened. It shows names, emails and phone numbers |
+| `registration_opened` | A registration is opened for editing, which shows all its contact details |
 | `printable_emergency_contacts_viewed` | The printable contact page is opened |
 | `all_emails_copied` | All rider emails are copied |
 | `ride_leader_emails_copied` | Ride leader emails are copied |

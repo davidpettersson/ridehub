@@ -1,9 +1,13 @@
 import django_tables2 as tables
 from django.utils.html import format_html
+from django.utils.safestring import mark_safe
 
 from backoffice.models import Registration
 from web.templatetags.name_filters import styled_name
 from web.templatetags.phone_filters import national_phone
+
+
+HIDDEN_PLACEHOLDER = mark_safe('<span class="small text-muted fst-italic">(hidden)</span>')
 
 
 class RegistrationTable(tables.Table):
@@ -15,8 +19,8 @@ class RegistrationTable(tables.Table):
     ride_leader_preference = tables.Column(verbose_name="Ride leader")
     first_time_attendee = tables.Column(verbose_name="First time")
     prospective_member = tables.Column(verbose_name="Prospective member")
-    emergency_contact_name = tables.Column(verbose_name="Emergency contact")
-    emergency_contact_phone = tables.Column(verbose_name="Emergency phone")
+    emergency_contact_name = tables.Column(verbose_name="Emergency contact", orderable=False)
+    emergency_contact_phone = tables.Column(verbose_name="Emergency phone", orderable=False)
     actions = tables.TemplateColumn(
         template_name='web/events/_registration_actions.html',
         orderable=False,
@@ -34,6 +38,10 @@ class RegistrationTable(tables.Table):
             'class': 'table',
             'th': {'class': 'small fw-medium'},
         }
+
+    def __init__(self, *args, emergency_contacts_shown=False, **kwargs):
+        self.emergency_contacts_shown = emergency_contacts_shown
+        super().__init__(*args, **kwargs)
 
     def render_name(self, value, record):
         if record.state == Registration.STATE_UNVERIFIED:
@@ -79,9 +87,13 @@ class RegistrationTable(tables.Table):
         return format_html('<span class="small text-muted">{}</span>', display)
 
     def render_emergency_contact_name(self, value):
+        if not self.emergency_contacts_shown:
+            return HIDDEN_PLACEHOLDER
         return format_html('<span class="small text-muted">{}</span>', value)
 
     def render_emergency_contact_phone(self, value):
+        if not self.emergency_contacts_shown:
+            return HIDDEN_PLACEHOLDER
         formatted = national_phone(value)
         return format_html('<span class="small text-muted">{}</span>', formatted)
 
@@ -118,9 +130,6 @@ class PublicRegistrationTable(tables.Table):
         self.contacts_hidden = contacts_hidden
         self.ride_counts = ride_counts or {}
         super().__init__(*args, **kwargs)
-
-    def _hidden_placeholder(self):
-        return format_html('<span class="small text-muted fst-italic">(hidden)</span>')
 
     def render_name(self, value, record):
         html = format_html('<span class="small fw-medium">{}</span>', styled_name(value))
@@ -162,14 +171,14 @@ class PublicRegistrationTable(tables.Table):
 
     def render_email(self, value):
         if self.contacts_hidden:
-            return self._hidden_placeholder()
+            return HIDDEN_PLACEHOLDER
         return format_html(
             '<a href="mailto:{}" class="small text-primary">{}</a>', value, value
         )
 
     def render_phone(self, value):
         if self.contacts_hidden:
-            return self._hidden_placeholder()
+            return HIDDEN_PLACEHOLDER
         formatted = national_phone(value)
         return format_html(
             '<a href="tel:{}" class="small text-primary">{}</a>', value, formatted
@@ -177,12 +186,12 @@ class PublicRegistrationTable(tables.Table):
 
     def render_emergency_contact_name(self, value):
         if self.contacts_hidden:
-            return self._hidden_placeholder()
+            return HIDDEN_PLACEHOLDER
         return format_html('<span class="small text-muted">{}</span>', value)
 
     def render_emergency_contact_phone(self, value):
         if self.contacts_hidden:
-            return self._hidden_placeholder()
+            return HIDDEN_PLACEHOLDER
         formatted = national_phone(value)
         return format_html(
             '<a href="tel:{}" class="small text-primary">{}</a>', value, formatted
