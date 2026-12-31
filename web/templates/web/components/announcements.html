@@ -1,11 +1,3 @@
 {% for announcement in announcements %}
-<div class="announcement {% if announcement.type == 'w' %}announcement-warning{% else %}announcement-info{% endif %}{% if not forloop.last %} mb-3{% endif %}">
-  <div class="d-flex align-items-start gap-2">
-    <i class="bi {% if announcement.type == 'w' %}bi-exclamation-triangle-fill{% else %}bi-info-circle-fill{% endif %} flex-shrink-0" style="line-height: 1.5;"></i>
-    <div>
-      <div class="fw-semibold">{{ announcement.title }}</div>
-      <div class="small mt-1">{{ announcement.text|safe }}</div>
-    </div>
-  </div>
-</div>
+{% if forloop.last %}{% include 'web/components/_announcement.html' %}{% else %}{% include 'web/components/_announcement.html' with is_followed=True %}{% endif %}
 {% endfor %}

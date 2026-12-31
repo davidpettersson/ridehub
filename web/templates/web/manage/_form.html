@@ -9,6 +9,7 @@
         {% endfor %}
         <div class="d-flex flex-wrap gap-2 mt-4">
             <button type="submit" class="btn {{ submit_class|default:'btn-primary' }}">{{ submit_label }}</button>
+            {% if preview_label %}<button type="submit" name="preview" value="yes" class="btn btn-outline-primary">{{ preview_label }}</button>{% endif %}
             <a href="{{ cancel_url }}" class="btn btn-outline-secondary">{{ back_label|default:"Don't change anything" }}</a>
         </div>
     </div>

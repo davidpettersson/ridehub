@@ -27,6 +27,17 @@ from phonenumber_field.modelfields import PhoneNumberField
 from backoffice.utils import lower_email
 
 
+LATEST_DATE = timedelta(days=5 * 366)
+
+
+def refuse_far_off_dates(instance: models.Model, *fields: str) -> None:
+    latest = timezone.now() + LATEST_DATE
+    for field in fields:
+        moment = getattr(instance, field)
+        if moment and moment > latest:
+            raise ValidationError({field: 'Enter a date no more than five years from now.'})
+
+
 class Program(models.Model):
     class Article(models.TextChoices):
         A = 'a', 'a'
@@ -79,8 +90,6 @@ class EventQuerySet(models.QuerySet):
 
 
 class Event(models.Model):
-    LATEST_START = timedelta(days=5 * 366)
-
     objects = EventQuerySet.as_manager()
 
     program = models.ForeignKey(
@@ -366,13 +375,7 @@ class Event(models.Model):
     def clean(self):
         super().clean()
 
-        latest = timezone.now() + self.LATEST_START
-        for field in ('starts_at', 'ends_at'):
-            moment = getattr(self, field)
-            if moment and moment > latest:
-                raise ValidationError({
-                    field: 'Enter a date no more than five years from now.'
-                })
+        refuse_far_off_dates(self, 'starts_at', 'ends_at')
 
         if self.all_day and not self.ends_at:
             raise ValidationError({
@@ -661,6 +664,22 @@ class SpeedRange(models.Model):
 
     def __str__(self) -> str:
         return self.range
+
+    def clean(self):
+        super().clean()
+
+        if self.lower_limit is None:
+            return
+
+        if self.lower_limit < 1:
+            raise ValidationError({'lower_limit': 'Enter a speed above zero.'})
+
+        if self.upper_limit is not None and self.upper_limit <= self.lower_limit:
+            raise ValidationError({'upper_limit': 'The highest speed must be above the lowest speed.'})
+
+        same = SpeedRange.objects.filter(lower_limit=self.lower_limit, upper_limit=self.upper_limit)
+        if same.exclude(pk=self.pk).exists():
+            raise ValidationError(f'There already is a speed range {self}.')
 
     class Meta:
         ordering = ['lower_limit']
@@ -1266,5 +1285,20 @@ class Announcement(models.Model):
         help_text='Body of the announcement. Keep formatting to a minimum as there is limited space on the page.'
     )
 
+    @property
+    def is_active(self) -> bool:
+        return self.begin_at <= timezone.now() <= self.end_at
+
+    @property
+    def is_over(self) -> bool:
+        return self.end_at < timezone.now()
+
     def __str__(self):
         return self.title
+
+    def clean(self):
+        super().clean()
+        refuse_far_off_dates(self, 'begin_at', 'end_at')
+
+        if self.begin_at and self.end_at and self.end_at <= self.begin_at:
+            raise ValidationError({'end_at': 'The announcement must end after it begins.'})

@@ -15,6 +15,7 @@ document.addEventListener('submit', (event) => {
         return;
     }
     setSubmitting(form, true);
+    setTimeout(() => setSubmitting(form, false), 10000);
 });
 
 window.addEventListener('pageshow', () => {
@@ -79,6 +80,7 @@ function setUpSearch(select) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    document.querySelector('.manage-nav .active')?.scrollIntoView({block: 'nearest', inline: 'center'});
     document.querySelectorAll('[data-quick-set]').forEach(setUpQuickChoices);
     document.querySelectorAll('[data-searchable]').forEach(setUpSearch);
 });

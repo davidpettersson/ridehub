@@ -1,6 +1,6 @@
 from django.urls import path
 
-from web.views.manage import event_actions, event_forms, events, rides
+from web.views.manage import event_actions, event_forms, events, rides, shared_records
 
 app_name = 'manage'
 
@@ -22,4 +22,20 @@ urlpatterns = [
     path('events/<int:event_id>/archive', event_actions.event_archive, name='event_archive'),
     path('events/<int:event_id>/notifications/retry', event_actions.event_notifications_retry,
          name='event_notifications_retry'),
+    path('routes', shared_records.route_list, name='route_list'),
+    path('announcements', shared_records.record_list, {'section': 'announcements'}, name='announcement_list'),
+    path('programs', shared_records.record_list, {'section': 'programs'}, name='program_list'),
+    path('speed-ranges', shared_records.record_list, {'section': 'speed_ranges'}, name='speed_range_list'),
+    path('routes/new', shared_records.record_create, {'section': 'routes'}, name='route_create'),
+    path('routes/<int:record_id>', shared_records.record_edit, {'section': 'routes'}, name='route_edit'),
+    path('routes/<int:record_id>/archive', shared_records.record_archive, {'section': 'routes'}, name='route_archive'),
+    path('announcements/new', shared_records.record_create, {'section': 'announcements'}, name='announcement_create'),
+    path('announcements/<int:record_id>', shared_records.record_edit, {'section': 'announcements'}, name='announcement_edit'),
+    path('announcements/<int:record_id>/delete', shared_records.record_delete, {'section': 'announcements'}, name='announcement_delete'),
+    path('programs/new', shared_records.record_create, {'section': 'programs'}, name='program_create'),
+    path('programs/<int:record_id>', shared_records.record_edit, {'section': 'programs'}, name='program_edit'),
+    path('programs/<int:record_id>/archive', shared_records.record_archive, {'section': 'programs'}, name='program_archive'),
+    path('speed-ranges/new', shared_records.record_create, {'section': 'speed_ranges'}, name='speed_range_create'),
+    path('speed-ranges/<int:record_id>', shared_records.record_edit, {'section': 'speed_ranges'}, name='speed_range_edit'),
+    path('speed-ranges/<int:record_id>/delete', shared_records.record_delete, {'section': 'speed_ranges'}, name='speed_range_delete'),
 ]
