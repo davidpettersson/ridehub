@@ -1,5 +1,6 @@
 from django import forms
 
+from backoffice.forms import EventRescheduleForm, validate_duplicate_date
 from backoffice.models import Event, Program
 from backoffice.services.event_management_service import PERIOD_PAST, PERIOD_UPCOMING
 
@@ -52,3 +53,53 @@ class EventListFilterForm(forms.Form):
     def is_filtered(self) -> bool:
         filters = self.get_filters()
         return bool(filters['query'] or filters['state'] or filters['program'])
+
+
+class BootstrapFormMixin:
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            field.widget.attrs.setdefault('class', self._css_class(field.widget))
+
+    @staticmethod
+    def _css_class(widget: forms.Widget) -> str:
+        if isinstance(widget, forms.CheckboxInput):
+            return 'form-check-input'
+        if isinstance(widget, forms.Select):
+            return 'form-select'
+        return 'form-control'
+
+
+class CancelEventForm(BootstrapFormMixin, forms.Form):
+    reason = forms.CharField(
+        label='Reason for cancelling',
+        max_length=2000,
+        widget=forms.Textarea(attrs={'rows': 4}),
+        help_text='Shown on the event page and included in the email to riders.',
+    )
+
+
+class ArchiveEventForm(BootstrapFormMixin, forms.Form):
+    reason = forms.CharField(
+        label='Reason for archiving',
+        max_length=2000,
+        widget=forms.Textarea(attrs={'rows': 4}),
+        help_text='Only visible to administrators.',
+    )
+
+
+class DuplicateEventForm(BootstrapFormMixin, forms.Form):
+    name = forms.CharField(
+        label='Name of the new event',
+        max_length=Event._meta.get_field('name').max_length,
+    )
+    date = forms.DateField(
+        label='Date of the new event',
+        widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+        validators=[validate_duplicate_date],
+        help_text='The time of day stays the same.',
+    )
+
+
+class RescheduleEventForm(BootstrapFormMixin, EventRescheduleForm):
+    pass

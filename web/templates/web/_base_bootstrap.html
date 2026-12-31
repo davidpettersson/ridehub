@@ -50,6 +50,7 @@
               <a href="{% url 'events' %}" class="nav-link-obc{% events_nav_active %}">Events</a>
               <a href="{% url 'help' %}" class="nav-link-obc{% if request.resolver_match.url_name == 'help' %} active{% endif %}">Help</a>
               {% if user.is_staff %}
+              <a href="{% url 'manage:index' %}" class="nav-link-obc{% if request.resolver_match.namespace == 'manage' %} active{% endif %}">Manage</a>
               <a href="{% url 'admin:index' %}" class="nav-link-obc">Admin</a>
               {% endif %}
             </div>
@@ -129,6 +130,7 @@
           <a href="{% url 'events' %}" class="mobile-nav-link{% events_nav_active %}">Events</a>
           <a href="{% url 'help' %}" class="mobile-nav-link{% if request.resolver_match.url_name == 'help' %} active{% endif %}">Help</a>
           {% if user.is_staff %}
+          <a href="{% url 'manage:index' %}" class="mobile-nav-link{% if request.resolver_match.namespace == 'manage' %} active{% endif %}">Manage</a>
           <a href="{% url 'admin:index' %}" class="mobile-nav-link">Admin</a>
           {% endif %}
         </div>

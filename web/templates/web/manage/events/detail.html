@@ -38,7 +38,63 @@
         <i class="bi bi-people me-2"></i>Manage registrations
     </a>
     {% endif %}
+    {% if actions.reschedule %}
+    <a href="{% url 'manage:event_reschedule' event.id %}" class="btn btn-outline-secondary btn-sm rounded-pill">
+        <i class="bi bi-calendar-event me-2"></i>Reschedule
+    </a>
+    {% endif %}
+    <a href="{% url 'manage:event_duplicate' event.id %}" class="btn btn-outline-secondary btn-sm rounded-pill">
+        <i class="bi bi-copy me-2"></i>Duplicate
+    </a>
+    {% if actions.cancel %}
+    <a href="{% url 'manage:event_cancel' event.id %}" class="btn btn-outline-danger btn-sm rounded-pill">
+        <i class="bi bi-x-circle me-2"></i>Cancel event
+    </a>
+    {% endif %}
+    {% if actions.archive %}
+    <a href="{% url 'manage:event_archive' event.id %}" class="btn btn-outline-secondary btn-sm rounded-pill">
+        <i class="bi bi-archive me-2"></i>Archive
+    </a>
+    {% endif %}
 </div>
+
+{% if notifications %}
+<section class="card shadow-sm mb-4">
+    <div class="card-body p-4">
+        <h2 class="fs-5 fw-medium">Emails about the latest change</h2>
+        <p class="mb-0">
+            {{ notifications.sent }} of {{ notifications.total }} rider{{ notifications.total|pluralize }} emailed.
+            {% if notifications.waiting %}{{ notifications.waiting }} still being sent.{% endif %}
+            {% if notifications.failed %}<strong class="text-danger">{{ notifications.failed }} could not be reached.</strong>{% endif %}
+        </p>
+        {% if notifications.unsent %}
+        <form method="post" action="{% url 'manage:event_notifications_retry' event.id %}" class="mt-3">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-primary btn-sm rounded-pill">Try again now</button>
+        </form>
+        {% endif %}
+    </div>
+</section>
+{% endif %}
+
+{% if actions.publish or actions.announce or actions.hide %}
+<section class="card shadow-sm mb-4">
+    <div class="card-body p-4">
+        <h2 class="fs-5 fw-medium">Visibility</h2>
+        <p>
+            {% if event.state == 'draft' %}Only administrators can see this event.
+            {% elif event.state == 'announced' %}Everyone can see this event, but nobody can register yet.
+            {% else %}Everyone can see this event{% if event.registration_open %} and register{% endif %}.{% endif %}
+        </p>
+        <form method="post" action="{% url 'manage:event_state' event.id %}" class="d-flex flex-wrap gap-2">
+            {% csrf_token %}
+            {% if actions.publish %}<button type="submit" name="state" value="live" class="btn btn-primary btn-sm rounded-pill">Publish</button>{% endif %}
+            {% if actions.announce %}<button type="submit" name="state" value="announced" class="btn btn-outline-primary btn-sm rounded-pill">Announce without registration</button>{% endif %}
+            {% if actions.hide %}<button type="submit" name="state" value="draft" class="btn btn-outline-secondary btn-sm rounded-pill">Change to draft</button>{% endif %}
+        </form>
+    </div>
+</section>
+{% endif %}
 
 <div class="row g-4">
     <div class="col-12 col-lg-7">

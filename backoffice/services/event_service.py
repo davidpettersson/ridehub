@@ -33,6 +33,13 @@ FIELDS_NOT_DUPLICATED = (
 )
 
 
+STATE_TRANSITIONS = {
+    Event.STATE_LIVE: ('live', 'published'),
+    Event.STATE_ANNOUNCED: ('announce', 'announced'),
+    Event.STATE_DRAFT: ('draft', 'hidden'),
+}
+
+
 class EventService:
     def __init__(self):
         self.audit_service = AuditService()
@@ -108,7 +115,8 @@ class EventService:
             qs = qs.filter(Q(name__icontains=query) | Q(program__name__icontains=query)).distinct()
         return qs
 
-    def duplicate_event(self, source_event: Event, new_name: str, new_date: date) -> Event:
+    def duplicate_event(self, source_event: Event, new_name: str, new_date: date,
+                        actor: User | None = None) -> Event:
         day_shift = new_date - timezone.localtime(source_event.starts_at).date()
 
         new_event = Event(**{
@@ -129,6 +137,8 @@ class EventService:
         with transaction.atomic():
             new_event.save()
             self._copy_rides(source_event, new_event)
+            if actor:
+                self.audit_service.log(actor, 'duplicated', target=new_event)
 
         return new_event
 
@@ -137,6 +147,29 @@ class EventService:
         if moment is None:
             return None
         return timezone.make_aware(timezone.localtime(moment).replace(tzinfo=None) + days)
+
+    def change_state(self, event: Event, state: str, actor: User) -> None:
+        if state not in STATE_TRANSITIONS:
+            raise ValueError(f'An event cannot be changed to {state}.')
+        transition_name, action = STATE_TRANSITIONS[state]
+
+        with transaction.atomic():
+            self._lock(event)
+            getattr(event, transition_name)()
+            event.save()
+            self.audit_service.log(actor, action, target=event)
+
+    def archive_event(self, event: Event, reason: str, actor: User) -> None:
+        reason = reason.strip()
+        if not reason:
+            raise ValueError('An archival reason is required.')
+
+        with transaction.atomic():
+            self._lock(event)
+            event.archival_reason = reason
+            event.archive()
+            event.save()
+            self.audit_service.log(actor, 'archived', target=event)
 
     def cancel_event(self, event: Event, reason: str, actor: User) -> int:
         reason = reason.strip()

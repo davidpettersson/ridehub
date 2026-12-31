@@ -1,0 +1,11 @@
+{% extends 'web/manage/_base.html' %}
+{% block manage_content %}
+<div class="row">
+    <div class="col-12 col-lg-8">
+        <div class="small text-muted">{% include 'web/manage/events/_when.html' %} · {{ event.name }}</div>
+        <h1 class="fs-2 fw-bold mb-3">{% block action_title %}{% endblock %}</h1>
+        {% block action_intro %}{% endblock %}
+        {% block action_form %}{% endblock %}
+    </div>
+</div>
+{% endblock %}

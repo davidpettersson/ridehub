@@ -1,0 +1,10 @@
+{% extends 'web/manage/events/_action.html' %}
+{% block manage_title %}Archive this event{% endblock %}
+{% block action_title %}Archive this event{% endblock %}
+{% block action_intro %}
+<p>The event disappears for everyone, including administrators' event list. No emails are sent. This can't be undone.</p>
+{% endblock %}
+{% block action_form %}
+{% url 'manage:event_detail' event.id as event_url %}
+{% include 'web/manage/_form.html' with submit_label='Archive the event' submit_class='btn-danger' cancel_url=event_url %}
+{% endblock %}

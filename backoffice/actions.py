@@ -11,17 +11,9 @@ from django.core.exceptions import ValidationError
 
 from django_fsm import TransitionNotAllowed
 
-from audit.services import AuditService
+from backoffice.services.event_notification_service import describe_notifications
 from backoffice.services.event_service import EventService
 from backoffice.forms import EventDuplicationFormSet, EventRescheduleForm
-
-
-def _describe_notifications(count: int) -> str:
-    if count == 0:
-        return 'There were no riders to notify.'
-    if count == 1:
-        return '1 rider is being notified by email.'
-    return f'{count} riders are being notified by email.'
 
 
 def _cancel_confirmation_page(admin: ModelAdmin, request: HttpRequest, query_set: QuerySet,
@@ -68,11 +60,11 @@ def cancel_event(admin: ModelAdmin, request: HttpRequest, query_set: QuerySet):
             )
 
         if cancel_count == 1:
-            message = f"1 event was successfully cancelled. {_describe_notifications(notification_count)}"
+            message = f"1 event was successfully cancelled. {describe_notifications(notification_count)}"
         elif cancel_count > 1:
             message = (
                 f"{cancel_count} events were successfully cancelled. "
-                f"{_describe_notifications(notification_count)}"
+                f"{describe_notifications(notification_count)}"
             )
         else:
             return redirect('admin:backoffice_event_changelist')
@@ -145,10 +137,10 @@ def reschedule_event(admin: ModelAdmin, request: HttpRequest, query_set: QuerySe
                 return redirect('admin:backoffice_event_changelist')
 
             if notify_registrants:
-                message = f"{event.name} was rescheduled. {_describe_notifications(notification_count)}"
+                message = f"{event.name} was rescheduled. {describe_notifications(notification_count)}"
             elif notification_count:
                 message = (
-                    f"{event.name} was rescheduled. {_describe_notifications(notification_count)} "
+                    f"{event.name} was rescheduled. {describe_notifications(notification_count)} "
                     f"They were still waiting to hear about an earlier change."
                 )
             else:
@@ -202,9 +194,9 @@ def duplicate_event(admin: ModelAdmin, request: HttpRequest, query_set: QuerySet
                 for form in formset:
                     source_event = events_by_id.get(form.cleaned_data['event_id'])
                     if source_event:
-                        new_event = service.duplicate_event(
-                            source_event, form.cleaned_data['new_name'], form.cleaned_data['new_date'])
-                        AuditService().log(request.user, 'duplicated', target=new_event)
+                        service.duplicate_event(
+                            source_event, form.cleaned_data['new_name'], form.cleaned_data['new_date'],
+                            actor=request.user)
                         duplicate_count += 1
 
             if duplicate_count == 1:
@@ -263,14 +255,10 @@ def archive_event(admin: ModelAdmin, request: HttpRequest, query_set: QuerySet):
                 continue
 
             try:
-                event.archival_reason = archival_reason
-                event.archive()
-                event.save()
+                EventService().archive_event(event, archival_reason, request.user)
             except TransitionNotAllowed:
                 blocked.append(event.name)
                 continue
-
-            AuditService().log(request.user, 'archived', target=event)
 
             archive_count += 1
 

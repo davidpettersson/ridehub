@@ -1,0 +1,10 @@
+{% extends 'web/manage/events/_action.html' %}
+{% block manage_title %}Reschedule this event{% endblock %}
+{% block action_title %}Reschedule this event{% endblock %}
+{% block action_intro %}
+<p>Registrations are kept. {% if registration_counts.confirmed %}<strong>{{ registration_counts.confirmed }} registered rider{{ registration_counts.confirmed|pluralize }}</strong> can be told by email.{% else %}No riders are registered, so nobody will be emailed.{% endif %}</p>
+{% endblock %}
+{% block action_form %}
+{% url 'manage:event_detail' event.id as event_url %}
+{% include 'web/manage/_form.html' with submit_label='Reschedule' submit_class='btn-primary' cancel_url=event_url %}
+{% endblock %}
