@@ -1,9 +1,11 @@
 from django.contrib import messages
 from django.contrib.admin import ModelAdmin
+from django.db import transaction
 from django.db.models import QuerySet
 from django.http import HttpRequest
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
+from django.utils import timezone
 from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.core.exceptions import ValidationError
 
@@ -172,6 +174,20 @@ def reschedule_event(admin: ModelAdmin, request: HttpRequest, query_set: QuerySe
 reschedule_event.short_description = "Reschedule selected event"
 
 
+def _duplicate_page(admin: ModelAdmin, request: HttpRequest, query_set: QuerySet, formset):
+    events_by_id = {str(event.pk): event for event in query_set}
+    context = {
+        'title': 'Duplicate selected events',
+        'queryset': query_set,
+        'opts': admin.model._meta,
+        'action_checkbox_name': ACTION_CHECKBOX_NAME,
+        'formset': formset,
+        'forms_with_events': [(form, events_by_id.get(str(form['event_id'].value()))) for form in formset],
+    }
+
+    return TemplateResponse(request, 'admin/backoffice/event/duplicate_selected.html', context)
+
+
 def duplicate_event(admin: ModelAdmin, request: HttpRequest, query_set: QuerySet):
     if request.method == 'POST' and 'post' in request.POST:
         formset = EventDuplicationFormSet(request.POST)
@@ -182,16 +198,14 @@ def duplicate_event(admin: ModelAdmin, request: HttpRequest, query_set: QuerySet
 
             events_by_id = {event.pk: event for event in query_set}
 
-            for form in formset:
-                event_id = form.cleaned_data['event_id']
-                new_name = form.cleaned_data['new_name']
-                new_date = form.cleaned_data['new_date']
-
-                source_event = events_by_id.get(event_id)
-                if source_event:
-                    new_event = service.duplicate_event(source_event, new_name, new_date)
-                    AuditService().log(request.user, 'duplicated', target=new_event)
-                    duplicate_count += 1
+            with transaction.atomic():
+                for form in formset:
+                    source_event = events_by_id.get(form.cleaned_data['event_id'])
+                    if source_event:
+                        new_event = service.duplicate_event(
+                            source_event, form.cleaned_data['new_name'], form.cleaned_data['new_date'])
+                        AuditService().log(request.user, 'duplicated', target=new_event)
+                        duplicate_count += 1
 
             if duplicate_count == 1:
                 message = "1 event was successfully duplicated."
@@ -201,28 +215,17 @@ def duplicate_event(admin: ModelAdmin, request: HttpRequest, query_set: QuerySet
             admin.message_user(request, message, messages.SUCCESS)
             return redirect('admin:backoffice_event_changelist')
 
-    events_list = list(query_set)
-    initial_data = [
+        if formset.management_form.is_valid():
+            return _duplicate_page(admin, request, query_set, formset)
+
+    return _duplicate_page(admin, request, query_set, EventDuplicationFormSet(initial=[
         {
             'event_id': event.pk,
             'new_name': event.name,
-            'new_date': event.starts_at.strftime('%Y-%m-%d'),
+            'new_date': timezone.localtime(event.starts_at).strftime('%Y-%m-%d'),
         }
-        for event in events_list
-    ]
-    formset = EventDuplicationFormSet(initial=initial_data)
-    forms_with_events = list(zip(formset, events_list))
-
-    context = {
-        'title': 'Duplicate selected events',
-        'queryset': query_set,
-        'opts': admin.model._meta,
-        'action_checkbox_name': ACTION_CHECKBOX_NAME,
-        'formset': formset,
-        'forms_with_events': forms_with_events,
-    }
-
-    return TemplateResponse(request, 'admin/backoffice/event/duplicate_selected.html', context)
+        for event in query_set
+    ]))
 
 
 duplicate_event.short_description = "Duplicate selected events"

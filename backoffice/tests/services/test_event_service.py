@@ -7,7 +7,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from backoffice.models import Event, Forecast, Program, Registration, Ride, Route, SpeedRange
-from backoffice.services.event_service import EventService
+from backoffice.services.event_service import EventService, FIELDS_NOT_DUPLICATED
 from backoffice.services.forecast_service import YOW_LOCATION
 
 
@@ -671,6 +671,162 @@ class DuplicateEventTestCase(TestCase):
         )
 
         self.assertEqual(new_event.starts_at.date(), new_date)
+
+
+class DuplicateEventScheduleTests(TestCase):
+    def setUp(self):
+        self.service = EventService()
+        self.program = Program.objects.create(name='Test Program')
+
+    def _local(self, *parts):
+        return timezone.make_aware(datetime.datetime(*parts))
+
+    def _create_event(self, starts_at, **fields):
+        event = Event.objects.create(
+            **{'program': self.program, 'name': 'Ride', 'starts_at': starts_at,
+               'registration_closes_at': starts_at, **fields})
+        return Event.objects.get(pk=event.pk)
+
+    def _duplicate(self, event, *new_date):
+        duplicate = self.service.duplicate_event(event, 'Copy', datetime.date(*new_date))
+        return Event.objects.get(pk=duplicate.pk)
+
+    def test_evening_event_lands_on_the_chosen_date(self):
+        for hour in (0, 9, 19, 20, 23):
+            with self.subTest(hour=hour):
+                # Arrange
+                event = self._create_event(self._local(2027, 1, 5, hour))
+
+                # Act
+                duplicate = self._duplicate(event, 2027, 1, 12)
+
+                # Assert
+                self.assertEqual(duplicate.starts_at, self._local(2027, 1, 12, hour))
+
+    def test_time_of_day_is_kept_when_clocks_go_forward(self):
+        # Arrange
+        event = self._create_event(
+            self._local(2027, 3, 4, 9), ends_at=self._local(2027, 3, 4, 12),
+            registration_closes_at=self._local(2027, 3, 3, 20))
+
+        # Act
+        duplicate = self._duplicate(event, 2027, 4, 1)
+
+        # Assert
+        self.assertEqual(duplicate.starts_at, self._local(2027, 4, 1, 9))
+        self.assertEqual(duplicate.ends_at, self._local(2027, 4, 1, 12))
+        self.assertEqual(duplicate.registration_closes_at, self._local(2027, 3, 31, 20))
+
+    def test_time_of_day_is_kept_when_clocks_go_back(self):
+        # Arrange
+        event = self._create_event(self._local(2027, 10, 28, 9))
+
+        # Act
+        duplicate = self._duplicate(event, 2027, 11, 11)
+
+        # Assert
+        self.assertEqual(duplicate.starts_at, self._local(2027, 11, 11, 9))
+
+    def test_event_can_be_duplicated_to_an_earlier_or_the_same_date(self):
+        # Arrange
+        event = self._create_event(self._local(2027, 6, 10, 20))
+
+        # Act
+        earlier = self._duplicate(event, 2027, 6, 3)
+        same = self._duplicate(event, 2027, 6, 10)
+
+        # Assert
+        self.assertEqual(earlier.starts_at, self._local(2027, 6, 3, 20))
+        self.assertEqual(same.starts_at, event.starts_at)
+
+    def test_all_day_event_stays_all_day(self):
+        # Arrange
+        event = self._create_event(
+            self._local(2027, 6, 4, 0), ends_at=self._local(2027, 6, 6, 23, 59), all_day=True)
+
+        # Act
+        duplicate = self._duplicate(event, 2027, 7, 2)
+
+        # Assert
+        self.assertTrue(duplicate.all_day)
+        self.assertEqual(duplicate.day_span, 3)
+
+    def test_registration_stays_switched_off(self):
+        # Arrange
+        event = self._create_event(
+            self._local(2027, 6, 4, 9), registration_enabled=False, registration_closes_at=None)
+
+        # Act
+        duplicate = self._duplicate(event, 2027, 6, 11)
+
+        # Assert
+        self.assertFalse(duplicate.registration_enabled)
+        self.assertIsNone(duplicate.registration_closes_at)
+        self.assertFalse(duplicate.registration_open)
+
+
+class DuplicateEventFieldTests(TestCase):
+    def setUp(self):
+        self.program = Program.objects.create(name='Test Program')
+        self.starts_at = timezone.now() + datetime.timedelta(days=3)
+
+    def test_every_field_is_copied_unless_listed(self):
+        # Arrange
+        source = Event.objects.create(
+            program=self.program, name='Source', starts_at=self.starts_at,
+            ends_at=self.starts_at + datetime.timedelta(days=1), registration_closes_at=self.starts_at,
+            location='Park', location_url='https://example.com/map', registration_limit=7,
+            external_registration_url='https://example.com/register', description='<p>Hello</p>',
+            virtual=True, ride_leaders_wanted=False, requires_emergency_contact=False,
+            requires_membership=False, ask_first_time_attendee=True, ask_prospective_member=True,
+            registration_enabled=False, all_day=True, organizer_email='organizer@example.com',
+        )
+        copied = [f for f in Event._meta.concrete_fields if f.name not in FIELDS_NOT_DUPLICATED]
+
+        # Act
+        duplicate = EventService().duplicate_event(source, 'Copy', datetime.date(2027, 5, 1))
+        duplicate = Event.objects.get(pk=duplicate.pk)
+
+        # Assert
+        for field in copied:
+            with self.subTest(field=field.name):
+                self.assertNotEqual(getattr(source, field.name), field.get_default())
+                self.assertEqual(getattr(duplicate, field.name), getattr(source, field.name))
+
+    def test_history_of_the_source_is_not_copied(self):
+        # Arrange
+        source = Event.objects.create(
+            program=self.program, name='Source', starts_at=self.starts_at, registration_closes_at=self.starts_at,
+            rescheduled_at=timezone.now(), reschedule_reason='Rain', previous_starts_at=self.starts_at,
+            previous_ends_at=self.starts_at, legacy=True, legacy_event_id='123', cancellation_reason='Snow')
+        source.cancel()
+        source.save()
+        source.archival_reason = 'Old'
+        source.archive()
+        source.save()
+
+        # Act
+        duplicate = EventService().duplicate_event(source, 'Copy', datetime.date(2027, 5, 1))
+
+        # Assert
+        self.assertEqual(duplicate.state, Event.STATE_DRAFT)
+        self.assertFalse(duplicate.legacy)
+        for name in ('cancelled_at', 'rescheduled_at', 'previous_starts_at', 'previous_ends_at', 'archived_at'):
+            self.assertIsNone(getattr(duplicate, name), name)
+        for name in ('cancellation_reason', 'reschedule_reason', 'archival_reason', 'legacy_event_id'):
+            self.assertEqual(getattr(duplicate, name), '', name)
+
+    def test_nothing_is_created_when_copying_rides_fails(self):
+        # Arrange
+        source = Event.objects.create(program=self.program, name='Source', starts_at=self.starts_at)
+
+        # Act
+        with patch.object(EventService, '_copy_rides', side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                EventService().duplicate_event(source, 'Copy', datetime.date(2027, 5, 1))
+
+        # Assert
+        self.assertFalse(Event.objects.filter(name='Copy').exists())
 
 
 class FetchUpcomingEventsQueryFilterTests(TestCase):

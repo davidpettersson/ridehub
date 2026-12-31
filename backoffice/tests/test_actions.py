@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -756,3 +756,115 @@ class EventNotificationAdminTests(BaseNotificationActionTestCase):
         # Assert
         self.assertRedirects(response, reverse('admin:backoffice_registration_changelist'))
         self.assertFalse(Registration.objects.filter(pk=registration.pk).exists())
+
+
+class DuplicateEveningEventTests(TestCase):
+    def setUp(self):
+        self.changelist_url = reverse('admin:backoffice_event_changelist')
+        self.client.force_login(
+            get_user_model().objects.create_superuser(username='admin', email='admin@example.com'))
+        self.program = Program.objects.create(name='Test Program')
+        self.day = datetime(timezone.localdate().year + 1, 1, 5, 19)
+        self.event = self._create_event('Evening Ride', self.day)
+
+    def _create_event(self, name, starts_at):
+        starts_at = timezone.make_aware(starts_at)
+        return Event.objects.create(
+            program=self.program, name=name, starts_at=starts_at, registration_closes_at=starts_at)
+
+    def _duplicate(self, *copies):
+        data = {
+            'action': 'duplicate_event',
+            '_selected_action': [event.pk for event, _, _ in copies],
+            'post': 'yes',
+            'form-TOTAL_FORMS': len(copies),
+            'form-INITIAL_FORMS': len(copies),
+        }
+        for index, (event, name, date) in enumerate(copies):
+            data.update({
+                f'form-{index}-event_id': event.pk,
+                f'form-{index}-new_name': name,
+                f'form-{index}-new_date': date,
+            })
+        return self.client.post(self.changelist_url, data)
+
+    def _local_start(self, name):
+        return timezone.localtime(Event.objects.get(name=name).starts_at).replace(tzinfo=None)
+
+    def test_form_suggests_the_local_date(self):
+        # Act
+        response = self.client.post(
+            self.changelist_url, {'action': 'duplicate_event', '_selected_action': [self.event.pk]})
+
+        # Assert
+        self.assertContains(response, f'value="{self.day:%Y-%m-%d}"')
+
+    def test_duplicate_starts_on_the_date_that_was_entered(self):
+        # Act
+        self._duplicate((self.event, 'Copy', f'{self.day + timedelta(days=7):%Y-%m-%d}'))
+
+        # Assert
+        self.assertEqual(self._local_start('Copy'), self.day + timedelta(days=7))
+
+    def test_each_row_belongs_to_its_own_event(self):
+        # Arrange
+        morning = self.day.replace(hour=8)
+        other = self._create_event('Morning Ride', morning)
+
+        # Act
+        self._duplicate(
+            (other, 'Morning copy', f'{self.day + timedelta(days=1):%Y-%m-%d}'),
+            (self.event, 'Evening copy', f'{self.day + timedelta(days=2):%Y-%m-%d}'))
+
+        # Assert
+        self.assertEqual(self._local_start('Morning copy'), morning + timedelta(days=1))
+        self.assertEqual(self._local_start('Evening copy'), self.day + timedelta(days=2))
+
+    def test_mistakes_are_explained_and_nothing_typed_is_lost(self):
+        # Arrange
+        other = self._create_event('Morning Ride', self.day.replace(hour=8))
+        good_date = f'{self.day + timedelta(days=1):%Y-%m-%d}'
+        cases = [
+            ('', good_date, 'This field is required.'),
+            ('Copy', '2027-02-31', 'Enter a valid date.'),
+            ('Copy', '0027-01-12', 'Enter a date between'),
+            ('Copy', '9999-12-31', 'Enter a date between'),
+        ]
+        for name, date, message in cases:
+            with self.subTest(name=name, date=date):
+                # Act
+                response = self._duplicate((other, 'Typed name', good_date), (self.event, name, date))
+
+                # Assert
+                self.assertContains(response, message)
+                self.assertContains(response, 'value="Typed name"')
+                self.assertContains(response, f'value="{date}"')
+                self.assertEqual(Event.objects.count(), 2)
+
+    def test_nothing_is_created_when_one_event_fails(self):
+        # Arrange
+        other = self._create_event('Morning Ride', self.day.replace(hour=8))
+        duplicate_event = EventService.duplicate_event
+        date = f'{self.day + timedelta(days=1):%Y-%m-%d}'
+
+        def fail_for_second(service, source_event, *args, **kwargs):
+            if source_event == self.event:
+                raise RuntimeError('failed')
+            return duplicate_event(service, source_event, *args, **kwargs)
+
+        # Act
+        with patch.object(EventService, 'duplicate_event', fail_for_second), self.assertRaises(RuntimeError):
+            self._duplicate((other, 'First', date), (self.event, 'Second', date))
+
+        # Assert
+        self.assertEqual(Event.objects.count(), 2)
+        self.assertFalse(AuditEvent.objects.exists())
+
+    def test_damaged_form_starts_over(self):
+        # Act
+        response = self.client.post(self.changelist_url, {
+            'action': 'duplicate_event', '_selected_action': [self.event.pk], 'post': 'yes'})
+
+        # Assert
+        self.assertContains(response, 'value="Evening Ride"')
+        self.assertEqual(Event.objects.count(), 1)

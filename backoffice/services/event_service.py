@@ -13,6 +13,25 @@ from backoffice.services.forecast_service import FORECAST_WINDOW, ForecastServic
 
 logger = logging.getLogger(__name__)
 
+FIELDS_NOT_DUPLICATED = (
+    'id',
+    'name',
+    'state',
+    'starts_at',
+    'ends_at',
+    'registration_closes_at',
+    'cancelled_at',
+    'cancellation_reason',
+    'rescheduled_at',
+    'reschedule_reason',
+    'previous_starts_at',
+    'previous_ends_at',
+    'archived_at',
+    'archival_reason',
+    'legacy',
+    'legacy_event_id',
+)
+
 
 class EventService:
     def __init__(self):
@@ -90,45 +109,34 @@ class EventService:
         return qs
 
     def duplicate_event(self, source_event: Event, new_name: str, new_date: date) -> Event:
-        date_delta = new_date - source_event.starts_at.date()
+        day_shift = new_date - timezone.localtime(source_event.starts_at).date()
 
-        new_starts_at = source_event.starts_at + date_delta
-        new_ends_at = source_event.ends_at + date_delta if source_event.ends_at else None
-        new_registration_closes_at = (
-            source_event.registration_closes_at + date_delta
-            if source_event.registration_closes_at
-            else None
-        )
+        new_event = Event(**{
+            field.name: getattr(source_event, field.name)
+            for field in Event._meta.concrete_fields
+            if field.name not in FIELDS_NOT_DUPLICATED
+        })
+        new_event.name = new_name
+        new_event.starts_at = self._shift_days(source_event.starts_at, day_shift)
+        new_event.ends_at = self._shift_days(source_event.ends_at, day_shift)
+        new_event.registration_closes_at = self._shift_days(source_event.registration_closes_at, day_shift)
 
         if source_event.state in (Event.STATE_DRAFT, Event.STATE_ANNOUNCED, Event.STATE_LIVE):
-            new_state = source_event.state
+            new_event.state = source_event.state
         else:
-            new_state = Event.STATE_DRAFT
+            new_event.state = Event.STATE_DRAFT
 
-        new_event = Event.objects.create(
-            program=source_event.program,
-            name=new_name,
-            state=new_state,
-            location=source_event.location,
-            location_url=source_event.location_url,
-            starts_at=new_starts_at,
-            ends_at=new_ends_at,
-            registration_closes_at=new_registration_closes_at,
-            external_registration_url=source_event.external_registration_url,
-            registration_limit=source_event.registration_limit,
-            description=source_event.description,
-            virtual=source_event.virtual,
-            ride_leaders_wanted=source_event.ride_leaders_wanted,
-            requires_emergency_contact=source_event.requires_emergency_contact,
-            requires_membership=source_event.requires_membership,
-            ask_first_time_attendee=source_event.ask_first_time_attendee,
-            ask_prospective_member=source_event.ask_prospective_member,
-            organizer_email=source_event.organizer_email,
-        )
-
-        self._copy_rides(source_event, new_event)
+        with transaction.atomic():
+            new_event.save()
+            self._copy_rides(source_event, new_event)
 
         return new_event
+
+    @staticmethod
+    def _shift_days(moment: datetime | None, days: timedelta) -> datetime | None:
+        if moment is None:
+            return None
+        return timezone.make_aware(timezone.localtime(moment).replace(tzinfo=None) + days)
 
     def cancel_event(self, event: Event, reason: str, actor: User) -> int:
         reason = reason.strip()
