@@ -5,14 +5,21 @@ from django.http import HttpRequest
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
+from django.core.exceptions import ValidationError
 
 from django_fsm import TransitionNotAllowed
 
 from audit.services import AuditService
-from backoffice.services.email_service import EmailService
 from backoffice.services.event_service import EventService
-from backoffice.models import Registration
 from backoffice.forms import EventDuplicationFormSet, EventRescheduleForm
+
+
+def _describe_notifications(count: int) -> str:
+    if count == 0:
+        return 'There were no riders to notify.'
+    if count == 1:
+        return '1 rider is being notified by email.'
+    return f'{count} riders are being notified by email.'
 
 
 def _cancel_confirmation_page(admin: ModelAdmin, request: HttpRequest, query_set: QuerySet,
@@ -40,32 +47,14 @@ def cancel_event(admin: ModelAdmin, request: HttpRequest, query_set: QuerySet):
             )
 
         cancel_count = 0
+        notification_count = 0
         skipped = []
         for event in query_set:
             try:
-                event.cancellation_reason = cancellation_reason
-                event.cancel()
-                event.save()
+                notification_count += EventService().cancel_event(event, cancellation_reason, request.user)
             except TransitionNotAllowed:
                 skipped.append(event.name)
                 continue
-
-            AuditService().log(request.user, 'cancelled', target=event)
-
-            for registration in event.registration_set.filter(state=Registration.STATE_CONFIRMED):
-                context = {
-                    'event': event,
-                    'registration': registration,
-                    'cancellation_reason': cancellation_reason,
-                    'base_url': f"https://{request.get_host()}"
-                }
-
-                EmailService().send_email(
-                    template_name='event_cancelled',
-                    context=context,
-                    subject=f"RIDE CANCELLED {event.name}",
-                    recipient_list=[registration.email],
-                )
 
             cancel_count += 1
 
@@ -77,9 +66,12 @@ def cancel_event(admin: ModelAdmin, request: HttpRequest, query_set: QuerySet):
             )
 
         if cancel_count == 1:
-            message = "1 event was successfully cancelled and notifications were sent."
+            message = f"1 event was successfully cancelled. {_describe_notifications(notification_count)}"
         elif cancel_count > 1:
-            message = f"{cancel_count} events were successfully cancelled and notifications were sent."
+            message = (
+                f"{cancel_count} events were successfully cancelled. "
+                f"{_describe_notifications(notification_count)}"
+            )
         else:
             return redirect('admin:backoffice_event_changelist')
 
@@ -130,24 +122,32 @@ def reschedule_event(admin: ModelAdmin, request: HttpRequest, query_set: QuerySe
         form = EventRescheduleForm(request.POST, event=event)
 
         if form.is_valid():
-            EventService().reschedule_event(
-                event,
-                starts_at=form.cleaned_data['starts_at'],
-                ends_at=form.cleaned_data['ends_at'],
-                registration_closes_at=form.cleaned_data['registration_closes_at'],
-                reason=form.cleaned_data['reschedule_reason'],
-            )
-
-            AuditService().log(request.user, 'rescheduled', target=event)
-
-            if form.cleaned_data['notify_registrants']:
-                notified = EventService().notify_registrants_of_reschedule(
+            notify_registrants = form.cleaned_data['notify_registrants']
+            try:
+                notification_count = EventService().reschedule_event(
                     event,
-                    base_url=f"https://{request.get_host()}",
+                    starts_at=form.cleaned_data['starts_at'],
+                    ends_at=form.cleaned_data['ends_at'],
+                    registration_closes_at=form.cleaned_data['registration_closes_at'],
+                    reason=form.cleaned_data['reschedule_reason'],
+                    actor=request.user,
+                    notify_registrants=notify_registrants,
                 )
+            except (ValueError, ValidationError):
+                admin.message_user(
+                    request,
+                    f"{event.name} was changed by someone else at the same time, or this form was sent twice. "
+                    f"Check the event before trying again.",
+                    messages.ERROR,
+                )
+                return redirect('admin:backoffice_event_changelist')
+
+            if notify_registrants:
+                message = f"{event.name} was rescheduled. {_describe_notifications(notification_count)}"
+            elif notification_count:
                 message = (
-                    f"{event.name} was rescheduled and {notified} registrant"
-                    f"{'' if notified == 1 else 's'} were notified."
+                    f"{event.name} was rescheduled. {_describe_notifications(notification_count)} "
+                    f"They were still waiting to hear about an earlier change."
                 )
             else:
                 message = f"{event.name} was rescheduled. No notifications were sent."

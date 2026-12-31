@@ -1,17 +1,24 @@
 import logging
 from datetime import date, datetime, timedelta
 
+from django.contrib.auth.models import User
+from django.db import transaction
 from django.db.models import Count, Max, Min, Q, QuerySet
 from django.utils import timezone
 
-from backoffice.models import Event, Forecast, Registration, Ride
-from backoffice.services.email_service import EmailService
+from audit.services import AuditService
+from backoffice.models import Event, EventNotification, Forecast, Registration, Ride
+from backoffice.services.event_notification_service import EventNotificationService
 from backoffice.services.forecast_service import FORECAST_WINDOW, ForecastService, YOW_LOCATION
 
 logger = logging.getLogger(__name__)
 
 
 class EventService:
+    def __init__(self):
+        self.audit_service = AuditService()
+        self.notification_service = EventNotificationService()
+
     def fetch_events(self, include_archived: bool = False, only_visible: bool = True) -> QuerySet[Event]:
         queryset = Event.objects.select_related('program')
 
@@ -123,44 +130,62 @@ class EventService:
 
         return new_event
 
-    def reschedule_event(self, event: Event, starts_at: datetime, ends_at: datetime | None,
-                         registration_closes_at: datetime | None, reason: str) -> Event:
-        if not event.reschedulable:
-            raise ValueError(f'An event in state {event.state} cannot be rescheduled.')
+    def cancel_event(self, event: Event, reason: str, actor: User) -> int:
+        reason = reason.strip()
+        if not reason:
+            raise ValueError('A cancellation reason is required.')
 
-        event.previous_starts_at = event.starts_at
-        event.previous_ends_at = event.ends_at
-        event.starts_at = starts_at
-        event.ends_at = ends_at
-        event.registration_closes_at = registration_closes_at
-        event.reschedule_reason = reason
-        event.rescheduled_at = timezone.now()
-        event.clean()
-        event.save()
-
-        return event
-
-    def notify_registrants_of_reschedule(self, event: Event, base_url: str) -> int:
-        registrations = event.registration_set.filter(state=Registration.STATE_CONFIRMED)
-
-        notified = 0
-        for registration in registrations:
-            context = {
-                'event': event,
-                'registration': registration,
-                'reschedule_reason': event.reschedule_reason,
-                'base_url': base_url,
-            }
-
-            EmailService().send_email(
-                template_name='event_rescheduled',
-                context=context,
-                subject=f'RIDE RESCHEDULED {event.name}',
-                recipient_list=[registration.email],
+        with transaction.atomic():
+            self._lock(event)
+            event.cancellation_reason = reason
+            event.cancel()
+            event.save()
+            self.audit_service.log(actor, 'cancelled', target=event)
+            notification_count = self.notification_service.create_notifications(
+                event, EventNotification.Kind.CANCELLED
             )
-            notified += 1
 
-        return notified
+        self.notification_service.start_delivery(event)
+        return notification_count
+
+    def reschedule_event(self, event: Event, starts_at: datetime, ends_at: datetime | None,
+                         registration_closes_at: datetime | None, reason: str, actor: User,
+                         notify_registrants: bool = True) -> int:
+        with transaction.atomic():
+            self._lock(event)
+            if not event.reschedulable:
+                raise ValueError(f'An event in state {event.state} cannot be rescheduled.')
+
+            if self._starts_at_same_minute(event, starts_at):
+                raise ValueError('The event already starts at this time.')
+
+            event.previous_starts_at = event.starts_at
+            event.previous_ends_at = event.ends_at
+            event.starts_at = starts_at
+            event.ends_at = ends_at
+            event.registration_closes_at = registration_closes_at
+            event.reschedule_reason = reason
+            event.rescheduled_at = timezone.now()
+            event.clean()
+            event.save()
+            self.audit_service.log(actor, 'rescheduled', target=event)
+
+            if notify_registrants:
+                self.notification_service.create_notifications(event, EventNotification.Kind.RESCHEDULED)
+
+            notification_count = self.notification_service.count_unsent(event)
+
+        self.notification_service.start_delivery(event)
+        return notification_count
+
+    @staticmethod
+    def _starts_at_same_minute(event: Event, starts_at: datetime) -> bool:
+        return event.starts_at.replace(second=0, microsecond=0) == starts_at.replace(second=0, microsecond=0)
+
+    @staticmethod
+    def _lock(event: Event) -> None:
+        Event.objects.select_for_update().get(pk=event.pk)
+        event.refresh_from_db()
 
     def fetch_events_within_forecast_horizon(self) -> QuerySet[Event]:
         now = timezone.now()

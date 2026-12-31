@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -12,6 +13,7 @@ from backoffice.services.event_service import EventService
 class RescheduledEventDisplayTests(TestCase):
     def setUp(self):
         # Arrange
+        self.staff_user = User.objects.create_user(username='staff', email='staff@example.com', is_staff=True)
         self.program = Program.objects.create(name="Test Program")
         self.now = timezone.now()
         self.tomorrow = self.now + timedelta(days=1)
@@ -37,6 +39,7 @@ class RescheduledEventDisplayTests(TestCase):
             ends_at=self.next_week + timedelta(hours=2),
             registration_closes_at=self.next_week - timedelta(hours=1),
             reason='Thunderstorms in the forecast',
+            actor=self.staff_user,
         )
 
     def test_detail_page_has_no_notice_when_not_rescheduled(self):
@@ -116,6 +119,7 @@ class RescheduledEventDisplayTests(TestCase):
 class RescheduledAllDayEventDisplayTests(TestCase):
     def setUp(self):
         # Arrange
+        self.staff_user = User.objects.create_user(username='staff', email='staff@example.com', is_staff=True)
         self.program = Program.objects.create(name="Test Program")
         self.now = timezone.now()
         self.tomorrow = self.now + timedelta(days=1)
@@ -147,6 +151,7 @@ class RescheduledAllDayEventDisplayTests(TestCase):
             ends_at=self.next_week + timedelta(days=2),
             registration_closes_at=self.next_week - timedelta(hours=1),
             reason='Campground was flooded',
+            actor=self.staff_user,
         )
 
         # Act
@@ -166,6 +171,7 @@ class RescheduledAllDayEventDisplayTests(TestCase):
             ends_at=new_ends_at,
             registration_closes_at=new_starts_at - timedelta(hours=1),
             reason='Campground was flooded',
+            actor=self.staff_user,
         )
 
         # Act

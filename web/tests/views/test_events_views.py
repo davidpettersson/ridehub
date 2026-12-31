@@ -1881,7 +1881,7 @@ class AllDayEventViewTests(TestCase):
 class UpcomingViewQueryCountTests(TestCase):
     def setUp(self):
         self.client = Client()
-        self.program = Program.objects.create(name='Query Count Program', emoji='ðŸš´', color='#ff0000')
+        self.program = Program.objects.create(name='Query Count Program', emoji='🚴', color='#ff0000')
         self.speed_range = SpeedRange.objects.create(lower_limit=25, upper_limit=30)
         self.user = User.objects.create_user(
             username='query_count_user',

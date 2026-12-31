@@ -49,6 +49,7 @@ Flow:
    reschedule is written to the audit log.
  - If the notification checkbox is checked, every confirmed registration receives an email stating the previous
    time, the new time, and the reason. Withdrawn registrations are never notified.
+   Emails are sent in the background and retried if they fail; see `docs/celery-tasks.md`.
 
 ## Public visibility
 

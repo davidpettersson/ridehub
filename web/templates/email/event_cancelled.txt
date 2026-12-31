@@ -5,6 +5,7 @@ We regret to inform you that the following event has been cancelled:
 Event: {{ event.name }}
 Date: {{ event.starts_at|date:"l, F j, Y" }}
 Time: {{ event.starts_at|date:"g:i A" }}
+{% if previous_starts_at and previous_starts_at != event.starts_at %}Originally scheduled for: {{ previous_starts_at|date:"l, F j, Y" }} at {{ previous_starts_at|date:"g:i A" }}{% endif %}
 {% if event.location %}Location: {{ event.location }}{% endif %}
 
 REASON FOR CANCELLATION:

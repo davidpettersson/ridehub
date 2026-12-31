@@ -1,13 +1,16 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from audit.models import AuditEvent
 from backoffice.models import Program, Event, Registration
+from backoffice.services.event_service import EventService
 
 
 class EventAdminActionsTestCase(TestCase):
@@ -637,3 +640,119 @@ class EventRescheduleActionTestCase(TestCase):
         self.assertFalse(duplicated.rescheduled)
         self.assertIsNone(duplicated.previous_starts_at)
         self.assertEqual(duplicated.reschedule_reason, '')
+
+
+class BaseNotificationActionTestCase(TestCase):
+    def setUp(self):
+        self.now = timezone.now()
+        self.program = Program.objects.create(name='Test Program')
+        self.changelist_url = reverse('admin:backoffice_event_changelist')
+        admin_user = get_user_model().objects.create_superuser(username='admin', email='admin@example.com')
+        self.client.force_login(admin_user)
+
+    def _create_event(self, riders):
+        event = Event.objects.create(
+            program=self.program,
+            name=f'Ride with {riders} riders',
+            starts_at=self.now + timedelta(days=1),
+            registration_closes_at=self.now,
+        )
+        for number in range(riders):
+            Registration.objects.create(
+                event=event, name='Rider', email=f'{riders}-{number}@example.com', state=Registration.STATE_CONFIRMED)
+        return event
+
+    def _cancel(self, *events):
+        return self.client.post(self.changelist_url, {
+            'action': 'cancel_event',
+            '_selected_action': [event.pk for event in events],
+            'post': 'yes',
+            'cancellation_reason': 'Bad weather',
+        }, follow=True)
+
+
+class EventNotificationMessageTests(BaseNotificationActionTestCase):
+    def test_message_says_how_many_riders_are_notified(self):
+        # Arrange
+        events = [self._create_event(1), self._create_event(2)]
+
+        # Act
+        response = self._cancel(*events)
+
+        # Assert
+        self.assertContains(response, '2 events were successfully cancelled. 3 riders are being notified by email.')
+        self.assertEqual(len(mail.outbox), 3)
+
+    def test_message_says_when_there_is_nobody_to_notify(self):
+        # Act
+        response = self._cancel(self._create_event(0))
+
+        # Assert
+        self.assertContains(response, 'There were no riders to notify.')
+
+
+class EventNotificationAdminTests(BaseNotificationActionTestCase):
+    def test_unsent_notifications_can_be_found_but_not_changed(self):
+        # Arrange
+        event = self._create_event(1)
+        with patch('backoffice.tasks.deliver_event_notifications.delay'):
+            self._cancel(event)
+        notification = event.notifications.get()
+
+        # Act
+        listing = self.client.get(reverse('admin:backoffice_eventnotification_changelist'), {'sent_at__isempty': '1'})
+        detail = self.client.get(reverse('admin:backoffice_eventnotification_change', args=[notification.pk]))
+
+        # Assert
+        self.assertContains(listing, 'Ride with 1 riders')
+        self.assertEqual(detail.status_code, 200)
+        self.assertNotContains(detail, 'name="_save"')
+
+    def _reschedule(self, event, days, notify=True):
+        starts_at = timezone.localtime(self.now + timedelta(days=days)).strftime('%Y-%m-%dT%H:%M')
+        return self.client.post(self.changelist_url, {
+            'action': 'reschedule_event', '_selected_action': [event.pk], 'post': 'yes', 'starts_at': starts_at,
+            'registration_closes_at': starts_at, 'reschedule_reason': 'Flooded path',
+            **({'notify_registrants': 'on'} if notify else {}),
+        }, follow=True)
+
+    def test_message_is_honest_about_riders_who_were_still_waiting(self):
+        # Arrange
+        event = self._create_event(1)
+        with patch('backoffice.tasks.deliver_event_notifications.delay'):
+            self._reschedule(event, days=5)
+
+        # Act
+        response = self._reschedule(event, days=6, notify=False)
+
+        # Assert
+        self.assertContains(response, 'They were still waiting to hear about an earlier change.')
+        self.assertNotContains(response, 'No notifications were sent.')
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_losing_a_race_shows_a_message_instead_of_an_error(self):
+        # Arrange
+        event = self._create_event(1)
+
+        for error in (ValueError('changed'), ValidationError('invalid')):
+            with self.subTest(error=error):
+                # Act
+                with patch.object(EventService, 'reschedule_event', side_effect=error):
+                    response = self._reschedule(event, days=5)
+
+                # Assert
+                self.assertContains(response, 'was changed by someone else at the same time')
+
+    def test_notified_registration_can_still_be_deleted(self):
+        # Arrange
+        event = self._create_event(1)
+        self._cancel(event)
+        registration = event.registration_set.get()
+
+        # Act
+        response = self.client.post(
+            reverse('admin:backoffice_registration_delete', args=[registration.pk]), {'post': 'yes'})
+
+        # Assert
+        self.assertRedirects(response, reverse('admin:backoffice_registration_changelist'))
+        self.assertFalse(Registration.objects.filter(pk=registration.pk).exists())

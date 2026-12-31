@@ -119,6 +119,8 @@ else:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
     EMAIL_FROM = 'noreply@noreply'
 
+EMAIL_TIMEOUT = 15
+
 DJANGO_TABLES2_TEMPLATE = 'django_tables2/bootstrap5.html'
 
 ROOT_URLCONF = 'ridehub.urls'
@@ -265,6 +267,10 @@ CELERY_BEAT_SCHEDULE = {
     'refresh-forecasts': {
         'task': 'backoffice.tasks.refresh_forecasts',
         'schedule': crontab(minute=42),
+    },
+    'deliver-event-notifications': {
+        'task': 'backoffice.tasks.deliver_event_notifications',
+        'schedule': crontab(minute='*/5'),
     },
 }
 
