@@ -41,7 +41,8 @@ def registration_verify(request: HttpRequest) -> HttpResponse:
     if error:
         return render(request, 'web/registrations/verification_failed.html', {'reason': error})
 
-    login(request, registration.user, backend='django.contrib.auth.backends.ModelBackend')
+    if service.email_matches_account(registration):
+        login(request, registration.user, backend='django.contrib.auth.backends.ModelBackend')
     return render(request, 'web/registrations/verification_success.html', {
         'registration': registration,
     })

@@ -175,7 +175,7 @@ class RegistrationService:
             template_name='verification',
             context=context,
             subject=f"Verify your email for {registration.event.name}",
-            recipient_list=[registration.email],
+            recipient_list=[registration.user.email],
         )
 
     def verify_registration(self, token: str) -> tuple[Registration | None, str | None]:
@@ -239,6 +239,9 @@ class RegistrationService:
         )
 
         return registration, None
+
+    def email_matches_account(self, registration: Registration) -> bool:
+        return lower_email(registration.email) == lower_email(registration.user.email)
 
     def has_completed_registration(self, user: User, event: Event) -> bool:
         return Registration.objects.filter(
