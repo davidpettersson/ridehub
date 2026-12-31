@@ -2,6 +2,7 @@ import logging
 
 from celery import shared_task
 
+from backoffice.services.event_notification_service import EventNotificationService
 from backoffice.services.event_service import EventService
 from backoffice.services.registration_alert_service import RegistrationAlertService
 
@@ -37,3 +38,8 @@ def refresh_forecasts() -> int:
         'Forecast refresh finished: %s windows covered for %s events', refreshed, len(events)
     )
     return refreshed
+
+
+@shared_task
+def deliver_event_notifications(event_id: int | None = None) -> int:
+    return EventNotificationService().deliver_due(event_id)

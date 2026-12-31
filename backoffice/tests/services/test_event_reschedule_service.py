@@ -1,8 +1,9 @@
 from datetime import timedelta
 
+from django.contrib.auth.models import User
 from django.core import mail
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from backoffice.models import Event, Program, Registration
@@ -17,6 +18,7 @@ class EventRescheduleServiceTestCase(TestCase):
         self.tomorrow = self.now + timedelta(days=1)
         self.next_week = self.now + timedelta(days=7)
         self.service = EventService()
+        self.staff_user = User.objects.create_user(username='staff', email='staff@example.com', is_staff=True)
 
         self.event = Event.objects.create(
             program=self.program,
@@ -33,6 +35,7 @@ class EventRescheduleServiceTestCase(TestCase):
             'ends_at': self.next_week + timedelta(hours=2),
             'registration_closes_at': self.next_week - timedelta(hours=1),
             'reason': 'Thunderstorms',
+            'actor': self.staff_user,
         }
         arguments.update(overrides)
         return self.service.reschedule_event(self.event, **arguments)
@@ -150,10 +153,9 @@ class EventRescheduleServiceTestCase(TestCase):
             email='withdrawn@example.com',
             state=Registration.STATE_WITHDRAWN,
         )
-        self._reschedule()
 
         # Act
-        notified = self.service.notify_registrants_of_reschedule(self.event, base_url='https://example.com')
+        notified = self._reschedule()
 
         # Assert
         self.assertEqual(notified, 1)
@@ -161,6 +163,7 @@ class EventRescheduleServiceTestCase(TestCase):
         self.assertEqual(mail.outbox[0].to, ['confirmed@example.com'])
         self.assertIn('RIDE RESCHEDULED', mail.outbox[0].subject)
 
+    @override_settings(WEB_HOST='example.com')
     def test_notification_email_contains_old_and_new_times_and_reason(self):
         # Arrange
         Registration.objects.create(
@@ -170,10 +173,9 @@ class EventRescheduleServiceTestCase(TestCase):
             state=Registration.STATE_CONFIRMED,
         )
         original_starts_at = self.event.starts_at
-        self._reschedule()
 
         # Act
-        self.service.notify_registrants_of_reschedule(self.event, base_url='https://example.com')
+        self._reschedule()
 
         # Assert
         body = mail.outbox[0].body

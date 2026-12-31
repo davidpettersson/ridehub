@@ -1100,6 +1100,78 @@ class RegistrationSnapshot(models.Model):
             })
 
 
+class EventNotification(models.Model):
+    class Kind(models.TextChoices):
+        CANCELLED = 'cancelled', 'Cancelled'
+        RESCHEDULED = 'rescheduled', 'Rescheduled'
+
+    MAX_ATTEMPTS = 10
+
+    event = models.ForeignKey(
+        Event,
+        on_delete=models.CASCADE,
+        related_name='notifications',
+    )
+
+    registration = models.ForeignKey(
+        Registration,
+        on_delete=models.CASCADE,
+        related_name='event_notifications',
+    )
+
+    kind = models.CharField(
+        max_length=16,
+        choices=Kind,
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+    )
+
+    attempts = models.PositiveSmallIntegerField(
+        default=0,
+        help_text='How many times sending has been tried.'
+    )
+
+    next_attempt_at = models.DateTimeField(
+        default=timezone.now,
+        help_text='When sending is tried next, unless it has already succeeded.'
+    )
+
+    sent_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text='When the email was handed over to the mail server.'
+    )
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['registration'],
+                condition=models.Q(sent_at__isnull=True),
+                name='one_unsent_notification_per_registration',
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=['next_attempt_at'],
+                condition=models.Q(sent_at__isnull=True),
+                name='unsent_notification_idx',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.get_kind_display()} notification for registration #{self.registration_id}'
+
+    def clean(self):
+        super().clean()
+        if self.registration_id and self.event_id and self.registration.event_id != self.event_id:
+            raise ValidationError({
+                'registration': 'The registration must belong to the event.'
+            })
+
+
 class Announcement(models.Model):
     TYPE_INFORMATION = 'i'
     TYPE_WARNING = 'w'

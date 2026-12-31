@@ -112,6 +112,7 @@ if IS_HEROKU_APP:
     EMAIL_HOST = os.environ.get('EMAIL_HOST', None)
     EMAIL_PORT = 587
     EMAIL_USE_TLS = True
+    EMAIL_TIMEOUT = 30
     EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', None)
     EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', None)
     EMAIL_FROM = os.environ.get('EMAIL_FROM', None)
@@ -265,6 +266,10 @@ CELERY_BEAT_SCHEDULE = {
     'refresh-forecasts': {
         'task': 'backoffice.tasks.refresh_forecasts',
         'schedule': crontab(minute=42),
+    },
+    'deliver-event-notifications': {
+        'task': 'backoffice.tasks.deliver_event_notifications',
+        'schedule': crontab(minute='*/5'),
     },
 }
 

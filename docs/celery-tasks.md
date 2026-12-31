@@ -9,6 +9,7 @@ Background work runs on the `worker` dyno, which also carries the beat scheduler
 | --- | --- | --- |
 | `backoffice.tasks.alert_unconfirmed_registrations` | Beat, hourly at :05 | Emails `REGISTRATION_ALERT_EMAILS` about registrations stuck in `submitted` or `unverified` for more than one hour |
 | `backoffice.tasks.refresh_forecasts` | Beat, hourly at :42 | Fetches weather and air quality from Open-Meteo for every visible event starting in the next seven days |
+| `backoffice.tasks.deliver_event_notifications` | When an event is cancelled or rescheduled, and by beat every 5 minutes | Emails riders about the change, and retries emails that failed |
 | `backoffice.tasks.debug_ping` | `/debug/tasks-ping` | Logs a message; used to confirm the worker is consuming the queue |
 
 ## Unconfirmed registration alerts
@@ -20,6 +21,22 @@ every hourly email until it is dealt with.
 
 Recipients come from `REGISTRATION_ALERT_EMAILS`, a comma-separated list. When it
 is empty the task logs a warning and sends nothing.
+
+## Event notifications
+
+Cancelling or rescheduling an event writes one `EventNotification` per confirmed rider in
+the same transaction as the change, then queues `deliver_event_notifications` for that
+event. The rows are the source of truth, so nothing is lost if the queue or the worker is
+down: the task also runs every 5 minutes and picks up everything still unsent.
+
+- Each rider is handled separately. A failure never stops the emails to the others
+- A failed email is retried after 5 minutes, then with doubling delays up to 6 hours, for 10
+  attempts in total. Giving up is logged as an error
+- The row is locked while its email is sent, so overlapping runs don't email a rider twice.
+  If the worker dies between sending and recording it, that rider can get a second copy
+- A newer change to the event replaces notifications that haven't been sent yet
+- Riders who withdraw before their email goes out are skipped
+- If Redis can't be reached, the emails are sent during the request instead
 
 ## Forecast fetching
 

@@ -637,3 +637,50 @@ class EventRescheduleActionTestCase(TestCase):
         self.assertFalse(duplicated.rescheduled)
         self.assertIsNone(duplicated.previous_starts_at)
         self.assertEqual(duplicated.reschedule_reason, '')
+
+
+class EventNotificationMessageTests(TestCase):
+    def setUp(self):
+        self.now = timezone.now()
+        self.program = Program.objects.create(name='Test Program')
+        self.changelist_url = reverse('admin:backoffice_event_changelist')
+        admin_user = get_user_model().objects.create_superuser(username='admin', email='admin@example.com')
+        self.client.force_login(admin_user)
+
+    def _create_event(self, riders):
+        event = Event.objects.create(
+            program=self.program,
+            name=f'Ride with {riders} riders',
+            starts_at=self.now + timedelta(days=1),
+            registration_closes_at=self.now,
+        )
+        for number in range(riders):
+            Registration.objects.create(
+                event=event, name='Rider', email=f'{riders}-{number}@example.com', state=Registration.STATE_CONFIRMED)
+        return event
+
+    def _cancel(self, *events):
+        return self.client.post(self.changelist_url, {
+            'action': 'cancel_event',
+            '_selected_action': [event.pk for event in events],
+            'post': 'yes',
+            'cancellation_reason': 'Bad weather',
+        }, follow=True)
+
+    def test_message_says_how_many_riders_are_notified(self):
+        # Arrange
+        events = [self._create_event(1), self._create_event(2)]
+
+        # Act
+        response = self._cancel(*events)
+
+        # Assert
+        self.assertContains(response, '2 events were successfully cancelled. 3 riders are being notified by email.')
+        self.assertEqual(len(mail.outbox), 3)
+
+    def test_message_says_when_there_is_nobody_to_notify(self):
+        # Act
+        response = self._cancel(self._create_event(0))
+
+        # Assert
+        self.assertContains(response, 'There were no confirmed riders to notify.')
