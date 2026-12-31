@@ -137,7 +137,7 @@ class ManageEventListTests(BaseManageTestCase):
         self.assertEqual(len(first.context['page']), 25)
         self.assertContains(first, '?q=ride&amp;page=2')
         self.assertEqual(len(second.context['page']), 5)
-        self.assertContains(second, '>Previous</a>')
+        self.assertContains(second, '?q=ride&amp;page=1">Previous</a>')
         self.assertNotContains(second, '>Next</a>')
 
     def test_number_of_queries_does_not_grow_with_events(self):
@@ -264,9 +264,9 @@ class ManageEventDetailTests(BaseManageTestCase):
 
     def test_shows_registrations_after_registration_is_switched_off(self):
         # Arrange
-        for fields, message in (
-            ({'registration_enabled': False}, 'Registration is switched off.'),
-            ({'external_registration_url': 'https://example.com/r'}, 'Riders register on another website.'),
+        for fields, message, manageable in (
+            ({'registration_enabled': False}, 'Registration is switched off.', True),
+            ({'external_registration_url': 'https://example.com/r'}, 'Riders register on another website.', False),
         ):
             with self.subTest(fields=fields):
                 event = self._create_event(**fields)
@@ -281,7 +281,17 @@ class ManageEventDetailTests(BaseManageTestCase):
                 self.assertNotContains(empty, 'Manage registrations')
                 self.assertContains(response, message)
                 self.assertContains(response, '<dd>1</dd>')
-                self.assertContains(response, 'Manage registrations')
+                self.assertContains(response, 'Manage registrations', count=int(manageable))
+
+    def test_riders_who_are_not_registered_are_counted_too(self):
+        for state in (Registration.STATE_UNVERIFIED, Registration.STATE_WITHDRAWN):
+            with self.subTest(state=state):
+                # Arrange
+                event = self._create_event(registration_enabled=False)
+                self._create_registration(event, state=state)
+
+                # Act & Assert
+                self.assertContains(self._get(event), '<dd>1</dd>')
 
     def test_shows_registrations_by_state_and_closing_time(self):
         # Arrange

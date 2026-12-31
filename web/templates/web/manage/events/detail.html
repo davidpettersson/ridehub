@@ -33,7 +33,7 @@
     <a href="{% url 'event_detail' event.id %}" class="btn btn-outline-primary btn-sm rounded-pill">
         <i class="bi bi-eye me-2"></i>Public page
     </a>
-    {% if shows_registrations %}
+    {% if shows_registrations and not event.external_registration_url %}
     <a href="{% url 'event_registrations_manage' event.id %}" class="btn btn-outline-primary btn-sm rounded-pill">
         <i class="bi bi-people me-2"></i>Manage registrations
     </a>
