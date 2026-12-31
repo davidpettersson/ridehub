@@ -2513,6 +2513,60 @@ class EmailVerificationFlowTestCase(TestCase):
         self.assertIsNone(result_registration)
         self.assertEqual(error, 'not_found')
 
+    def _register_unverified_for_cancelled_event(self) -> str:
+        self.service.register(
+            self.user_detail, self.registration_detail, self.event,
+            RequestDetail(ip_address='127.0.0.1', user_agent='Test', authenticated=False),
+        )
+        self.event.cancel()
+        self.event.save()
+        mail.outbox = []
+        registration = Registration.objects.get(event=self.event)
+        return TimestampSigner(salt=VERIFICATION_TOKEN_SALT).sign(str(registration.id))
+
+    def test_verify_for_a_cancelled_event_does_not_confirm(self):
+        # Arrange
+        token = self._register_unverified_for_cancelled_event()
+
+        # Act
+        result_registration, error = self.service.verify_registration(token)
+
+        # Assert
+        self.assertIsNone(result_registration)
+        self.assertEqual(error, 'cancelled')
+        self.assertEqual(Registration.objects.get(event=self.event).state, Registration.STATE_UNVERIFIED)
+        self.assertEqual(mail.outbox, [])
+
+    def test_verify_expired_token_for_a_cancelled_event_sends_no_new_link(self):
+        # Arrange
+        token = self._register_unverified_for_cancelled_event()
+
+        # Act
+        with patch('django.core.signing.time.time', return_value=time.time() + 86401):
+            result_registration, error = self.service.verify_registration(token)
+
+        # Assert
+        self.assertIsNone(result_registration)
+        self.assertEqual(error, 'cancelled')
+        self.assertEqual(mail.outbox, [])
+
+    def test_signed_in_rider_is_confirmed_before_the_email_is_sent(self):
+        # Arrange
+        self.service.register(self.user_detail, self.registration_detail, self.event)
+        user = Registration.objects.get(event=self.event).user
+        Registration.objects.all().delete()
+        states = []
+
+        def record_state(**kwargs):
+            states.append(Registration.objects.get(event=self.event).state)
+
+        # Act
+        with patch.object(self.service.email_service, 'send_email', side_effect=record_state):
+            self.service.register(self.user_detail, self.registration_detail, self.event, acting_user=user)
+
+        # Assert
+        self.assertEqual(states, [Registration.STATE_CONFIRMED])
+
 
 class FirstTimeAttendeeServiceTests(TestCase):
     def setUp(self):

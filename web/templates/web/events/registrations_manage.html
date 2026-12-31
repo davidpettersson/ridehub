@@ -8,9 +8,11 @@
             <i class="bi bi-arrow-left me-2"></i> Back to event
         </a>
         {% if registrations_available %}
+        {% if not event.cancelled %}
         <a href="{% url 'staff_registration_add' event.id %}" class="btn btn-primary btn-sm rounded-pill d-inline-flex align-items-center">
             <i class="bi bi-plus-circle me-2"></i> Add registration
         </a>
+        {% endif %}
         {% include 'web/events/_copy_emails_buttons.html' %}
         {% endif %}
     </div>
