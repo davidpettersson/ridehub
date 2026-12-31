@@ -175,7 +175,7 @@ class RegistrationService:
             template_name='verification',
             context=context,
             subject=f"Verify your email for {registration.event.name}",
-            recipient_list=[registration.email],
+            recipient_list=[registration.user.email],
         )
 
     def verify_registration(self, token: str) -> tuple[Registration | None, str | None]:
@@ -239,6 +239,9 @@ class RegistrationService:
         )
 
         return registration, None
+
+    def email_matches_account(self, registration: Registration) -> bool:
+        return lower_email(registration.email) == lower_email(registration.user.email)
 
     def has_completed_registration(self, user: User, event: Event) -> bool:
         return Registration.objects.filter(
@@ -341,7 +344,7 @@ class RegistrationService:
                 registration.name = f"{registration.first_name} {registration.last_name}"
         return registrations
 
-    def fetch_confirmed_emails(self, event: Event, ride_leaders_only: bool = False) -> list[str]:
+    def _confirmed_registrations(self, event: Event, ride_leaders_only: bool) -> QuerySet[Registration]:
         registrations = Registration.objects.filter(
             event=event,
             state=Registration.STATE_CONFIRMED,
@@ -350,9 +353,16 @@ class RegistrationService:
             registrations = registrations.filter(
                 ride_leader_preference=Registration.RideLeaderPreference.YES
             )
+        return registrations
+
+    def fetch_confirmed_emails(self, event: Event, ride_leaders_only: bool = False) -> list[str]:
+        registrations = self._confirmed_registrations(event, ride_leaders_only)
         return sorted({
             email for email in registrations.values_list('email', flat=True) if email
         })
+
+    def fetch_confirmed_registration_ids(self, event: Event, ride_leaders_only: bool = False) -> list[int]:
+        return list(self._confirmed_registrations(event, ride_leaders_only).values_list('id', flat=True))
 
     def fetch_ride_counts(self, user_ids: list[int]) -> dict[int, int]:
         rows = (

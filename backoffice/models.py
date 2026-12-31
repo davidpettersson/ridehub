@@ -743,7 +743,7 @@ class UserProfile(models.Model):
     name_visibility = models.CharField(
         max_length=2,
         choices=NameVisibility,
-        default=NameVisibility.PUBLIC,
+        default=NameVisibility.ONLY_USERS,
     )
 
     updated_at = models.DateTimeField(

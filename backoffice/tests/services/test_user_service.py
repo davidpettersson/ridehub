@@ -405,11 +405,22 @@ class TestUserServiceUpdateNameVisibility(TestCase):
             last_name="User"
         )
 
-    def test_default_name_visibility_is_public(self):
+    def test_default_name_visibility_is_only_signed_in_users(self):
         # Assert
+        self.assertEqual(self.user.profile.name_visibility, UserProfile.NameVisibility.ONLY_USERS)
+
+    def test_update_name_visibility_to_public(self):
+        # Act
+        self.service.update_name_visibility(self.user, UserProfile.NameVisibility.PUBLIC)
+
+        # Assert
+        self.user.profile.refresh_from_db()
         self.assertEqual(self.user.profile.name_visibility, UserProfile.NameVisibility.PUBLIC)
 
     def test_update_name_visibility_to_only_users(self):
+        # Arrange
+        self.service.update_name_visibility(self.user, UserProfile.NameVisibility.PUBLIC)
+
         # Act
         self.service.update_name_visibility(self.user, UserProfile.NameVisibility.ONLY_USERS)
 
@@ -431,4 +442,4 @@ class TestUserServiceUpdateNameVisibility(TestCase):
             self.service.update_name_visibility(self.user, 'xx')
 
         self.user.profile.refresh_from_db()
-        self.assertEqual(self.user.profile.name_visibility, UserProfile.NameVisibility.PUBLIC)
+        self.assertEqual(self.user.profile.name_visibility, UserProfile.NameVisibility.ONLY_USERS)

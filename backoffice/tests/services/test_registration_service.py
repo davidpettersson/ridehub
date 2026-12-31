@@ -2765,13 +2765,27 @@ class MaskHiddenNamesTestCase(TestCase):
 
     def test_public_name_never_masked(self):
         # Arrange
-        registration = self._create_registration('john@example.com', 'John', 'Doe')
+        registration = self._create_registration(
+            'john@example.com', 'John', 'Doe',
+            name_visibility=UserProfile.NameVisibility.PUBLIC,
+        )
 
         # Act
         self.service.mask_hidden_names([registration], viewer_is_authenticated=False, viewer_is_privileged=False)
 
         # Assert
         self.assertEqual(registration.name, 'John Doe')
+
+    def test_name_masked_for_anonymous_viewer_by_default(self):
+        # Arrange
+        registration = self._create_registration('john@example.com', 'John', 'Doe')
+
+        # Act
+        self.service.mask_hidden_names([registration], viewer_is_authenticated=False, viewer_is_privileged=False)
+
+        # Assert
+        self.assertNotIn('John', registration.name)
+        self.assertNotIn('Doe', registration.name)
 
     def test_only_users_name_masked_for_anonymous_viewer(self):
         # Arrange

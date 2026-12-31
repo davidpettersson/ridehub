@@ -14,6 +14,8 @@ MASKED_NAME_PATTERN = re.compile(r'^[A-Z]·{3,6} [A-Z]·{3,6}$')
 class BaseNameVisibilityTestCase(TestCase):
     def setUp(self):
         self.public_user = self._create_user('public@example.com', 'Pat', 'Public')
+        self.public_user.profile.name_visibility = UserProfile.NameVisibility.PUBLIC
+        self.public_user.profile.save()
         self.only_users_user = self._create_user('users@example.com', 'Uma', 'Usersonly')
         self.only_users_user.profile.name_visibility = UserProfile.NameVisibility.ONLY_USERS
         self.only_users_user.profile.save()
@@ -26,6 +28,8 @@ class BaseNameVisibilityTestCase(TestCase):
         self.staff_user.is_staff = True
         self.staff_user.save()
         self.leader_user = self._create_user('leader@example.com', 'Lea', 'Leader')
+        self.leader_user.profile.name_visibility = UserProfile.NameVisibility.PUBLIC
+        self.leader_user.profile.save()
 
         self.program = Program.objects.create(name='Test Program')
 
@@ -267,7 +271,7 @@ class ProfileNameVisibilityTests(TestCase):
 
         # Assert
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context['name_visibility'], UserProfile.NameVisibility.PUBLIC)
+        self.assertEqual(response.context['name_visibility'], UserProfile.NameVisibility.ONLY_USERS)
         self.assertContains(response, 'Who can see your full name?')
         self.assertRegex(response.context['masked_name_example'], MASKED_NAME_PATTERN)
 
@@ -296,7 +300,7 @@ class ProfileNameVisibilityTests(TestCase):
         # Assert
         self.assertRedirects(response, reverse('profile'))
         self.user.profile.refresh_from_db()
-        self.assertEqual(self.user.profile.name_visibility, UserProfile.NameVisibility.PUBLIC)
+        self.assertEqual(self.user.profile.name_visibility, UserProfile.NameVisibility.ONLY_USERS)
 
     def test_post_requires_login(self):
         # Act

@@ -17,8 +17,8 @@ class RideHubSocialAccountAdapter(DefaultSocialAccountAdapter):
             return
 
         logger.info(f"Configuring {staff_domain} user {user.email} as staff")
-        user.is_staff = True
-        user.save(update_fields=['is_staff'])
+        if not user.is_staff:
+            self._promote_to_staff(user)
 
         try:
             group = Group.objects.get(name=staff_group)
@@ -31,6 +31,14 @@ class RideHubSocialAccountAdapter(DefaultSocialAccountAdapter):
             logger.info(f"Added user {user.email} to group '{staff_group}'")
         else:
             logger.info(f"User {user.email} already in group '{staff_group}'")
+
+    def _promote_to_staff(self, user):
+        user.is_staff = True
+        self._invalidate_existing_sessions(user)
+        user.save(update_fields=['is_staff', 'password'])
+
+    def _invalidate_existing_sessions(self, user):
+        user.set_unusable_password()
 
     def save_user(self, request, sociallogin, form=None):
         logger.info(f"Creating new user from social login: {sociallogin.account.extra_data.get('mail', 'unknown')}")

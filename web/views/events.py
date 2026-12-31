@@ -13,8 +13,8 @@ from django.views.decorators.cache import never_cache
 
 from django_tables2 import RequestConfig
 
-from audit.services import AuditService
 from backoffice.models import Event, Registration
+from backoffice.services.contact_access_service import ContactAccessService
 from backoffice.services.event_service import EventService
 from backoffice.services.forecast_summary import summarize
 from backoffice.services.registration_service import RegistrationService
@@ -357,6 +357,14 @@ def _build_registrations_context(request, event, contacts_revealed):
     }
 
 
+def _log_contacts_viewed(request, event, action, context):
+    ContactAccessService().log_contacts_viewed(
+        request.user, event, action,
+        [registration.id for registration in context['filtered_riders']],
+        is_ride_leader=context['is_ride_leader'],
+    )
+
+
 def event_registrations(request: HttpRequest, event_id: int) -> HttpResponse:
     event = get_object_or_404(Event, id=event_id)
 
@@ -391,9 +399,9 @@ def event_emergency_contacts(request: HttpRequest, event_id: int) -> HttpRespons
     if not request.headers.get('HX-Request'):
         return redirect('riders_list', event_id=event_id)
 
-    AuditService().log(request.user, 'emergency_contacts_revealed', target=event)
-
     context = _build_registrations_context(request, event, contacts_revealed=True)
+    _log_contacts_viewed(request, event, 'emergency_contacts_revealed', context)
+
     return render(request, 'web/events/_registrations_list.html', context=context)
 
 
@@ -408,24 +416,29 @@ def event_registrations_print(request: HttpRequest, event_id: int) -> HttpRespon
     if not _is_confirmed_ride_leader(event_id, request.user) and not request.user.is_staff:
         raise PermissionDenied
 
-    AuditService().log(request.user, 'printable_emergency_contacts_viewed', target=event)
-
     context = _build_registrations_context(request, event, contacts_revealed=True)
+    _log_contacts_viewed(request, event, 'printable_emergency_contacts_viewed', context)
+
     return render(request, 'web/events/registrations_print.html', context=context)
 
 
 @login_required
+@never_cache
 def event_emails(request: HttpRequest, event_id: int) -> HttpResponse:
     event = get_object_or_404(Event, id=event_id)
 
-    if not _is_confirmed_ride_leader(event_id, request.user) and not request.user.is_staff:
+    is_ride_leader = _is_confirmed_ride_leader(event_id, request.user)
+    if not is_ride_leader and not request.user.is_staff:
         raise PermissionDenied
 
     ride_leaders_only = request.GET.get('type') == 'leaders'
-    emails = RegistrationService().fetch_confirmed_emails(event, ride_leaders_only=ride_leaders_only)
+    registration_service = RegistrationService()
+    registration_ids = registration_service.fetch_confirmed_registration_ids(event, ride_leaders_only)
+    emails = registration_service.fetch_confirmed_emails(event, ride_leaders_only)
 
     action = 'ride_leader_emails_copied' if ride_leaders_only else 'all_emails_copied'
-    AuditService().log(request.user, action, target=event)
+    ContactAccessService().log_emails_copied(
+        request.user, event, action, registration_ids, is_ride_leader=is_ride_leader)
     return HttpResponse(', '.join(emails), content_type='text/plain')
 
 
