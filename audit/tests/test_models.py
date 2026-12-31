@@ -1,4 +1,5 @@
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 
 from audit.models import AuditEvent
@@ -29,3 +30,12 @@ class AuditEventTestCase(TestCase):
 
         # Assert
         self.assertEqual(str(event), 'staff created thing')
+
+    def test_details_must_be_an_object(self):
+        # Arrange
+        actor = User.objects.create(username='staff')
+        event = AuditEvent(actor=actor, action='viewed', details=['email'])
+
+        # Act / Assert
+        with self.assertRaises(ValidationError):
+            event.full_clean()

@@ -33,3 +33,14 @@ class AuditServiceTestCase(TestCase):
         # Assert
         self.assertIsNone(event.target)
         self.assertEqual(event.target_repr, '')
+
+    def test_log_stores_details(self):
+        # Arrange
+        actor = User.objects.create(username='staff')
+
+        # Act
+        event = AuditService().log(actor, 'viewed', details={'fields': ['email']})
+
+        # Assert
+        event.refresh_from_db()
+        self.assertEqual(event.details, {'fields': ['email']})
