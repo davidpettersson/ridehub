@@ -5,7 +5,7 @@
 <div class="row">
     <div class="col-12 col-lg-8">
         <h1 class="fs-2 fw-bold mb-2">New event</h1>
-        <p>The event starts as a draft that only administrators can see. You add rides and publish it afterwards.</p>
+        <p>The event starts as a draft, which isn't listed for riders. You add rides and publish it afterwards.</p>
         {% url 'manage:event_list' as list_url %}
         {% include 'web/manage/events/_event_form.html' with submit_label='Save as draft' cancel_url=list_url %}
     </div>

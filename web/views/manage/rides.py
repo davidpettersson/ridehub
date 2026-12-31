@@ -26,11 +26,17 @@ def _edit(request: HttpRequest, event: Event, ride: Ride) -> HttpResponse:
 
     if form.is_valid():
         try:
-            RideService().save_ride(form.instance, form.cleaned_data['speed_ranges'], request.user)
+            if is_new:
+                RideService().create_ride(form.instance, form.cleaned_data['speed_ranges'], request.user)
+            else:
+                RideService().update_ride(ride, form.changes, request.user)
         except (ValueError, ValidationError):
             return _refuse(request, event)
 
-        messages.success(request, f'{form.instance.name} is {"added" if is_new else "saved"}.')
+        if is_new or form.changes:
+            messages.success(request, f'{form.instance.name} is {"added" if is_new else "saved"}.')
+        else:
+            messages.success(request, 'There was nothing to change.')
         return redirect('manage:event_detail', event_id=event.id)
 
     return render(request, 'web/manage/rides/form.html', {
@@ -82,6 +88,7 @@ def ride_remove(request: HttpRequest, event_id: int, ride_id: int) -> HttpRespon
     return render(request, 'web/manage/rides/remove.html', {
         'event': event,
         'ride': ride,
+        'is_last_ride': RideService().is_last_ride(ride),
         'registration_count': RideService().count_registrations(ride),
     })
 

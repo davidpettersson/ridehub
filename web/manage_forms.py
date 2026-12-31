@@ -1,5 +1,9 @@
+from datetime import UTC
+
 from django import forms
 from django.db.models import Q
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django_prose_editor.widgets import ProseEditorWidget
 
 from backoffice.forms import EventRescheduleForm, validate_duplicate_date
@@ -7,6 +11,7 @@ from backoffice.models import Event, Program, Ride, Route, SpeedRange
 from backoffice.services.event_management_service import PERIOD_PAST, PERIOD_UPCOMING
 from backoffice.services.event_service import FIELDS_LOCKED_BY_REGISTRATIONS
 from backoffice.services.ride_service import RideService
+from web.edit_conflicts import EditConflictMixin
 
 
 class EventListFilterForm(forms.Form):
@@ -110,8 +115,21 @@ class RescheduleEventForm(BootstrapFormMixin, EventRescheduleForm):
     pass
 
 
-def _local_datetime_field(label: str, **options) -> forms.DateTimeField:
-    return forms.DateTimeField(
+class LocalDateTimeField(forms.DateTimeField):
+    def to_python(self, value):
+        try:
+            return super().to_python(value)
+        except forms.ValidationError as error:
+            if error.code != 'ambiguous_timezone':
+                raise
+        moment = parse_datetime(value).replace(tzinfo=timezone.get_current_timezone())
+        if timezone.localtime(moment.astimezone(UTC)).replace(tzinfo=None) != moment.replace(tzinfo=None):
+            raise forms.ValidationError('This time is skipped that night, because the clocks go forward.')
+        return moment
+
+
+def _local_datetime_field(label: str, **options) -> LocalDateTimeField:
+    return LocalDateTimeField(
         label=label,
         widget=forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'),
         input_formats=['%Y-%m-%dT%H:%M', '%Y-%m-%dT%H:%M:%S'],
@@ -119,7 +137,11 @@ def _local_datetime_field(label: str, **options) -> forms.DateTimeField:
     )
 
 
-class EventForm(BootstrapFormMixin, forms.ModelForm):
+class EventForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
+    LOCKED_MESSAGE = (
+        'Riders registered while you were editing, so nothing was saved and this is locked now. '
+        'Save again to keep your other changes, or reschedule the event.'
+    )
     SECTIONS = (
         ('What', ('program', 'name', 'description')),
         ('When', ('starts_at', 'ends_at', 'all_day')),
@@ -178,11 +200,19 @@ class EventForm(BootstrapFormMixin, forms.ModelForm):
 
     def __init__(self, *args, has_registrations: bool = False, **kwargs):
         super().__init__(*args, **kwargs)
+        self.has_registrations = has_registrations
         self.fields['program'].queryset = Program.objects.filter(
             Q(archived=False) | Q(pk=self.instance.program_id))
         if has_registrations:
-            for name in FIELDS_LOCKED_BY_REGISTRATIONS:
-                self.fields[name].disabled = True
+            self.lock_fields(FIELDS_LOCKED_BY_REGISTRATIONS)
+
+    def clean_external_registration_url(self):
+        url = self.cleaned_data['external_registration_url']
+        if url and self.has_registrations and not self.initial.get('external_registration_url'):
+            raise forms.ValidationError(
+                'Riders have already registered here, so registration can\'t move to another website. '
+                'To stop new registrations, clear “Take registrations”.')
+        return url
 
     @property
     def quick_choices(self) -> dict:
@@ -200,12 +230,8 @@ class EventForm(BootstrapFormMixin, forms.ModelForm):
     def sections(self) -> list[tuple]:
         return [(title, [self[name] for name in names]) for title, names in self.SECTIONS]
 
-    @property
-    def changes(self) -> dict:
-        return {name: self.cleaned_data[name] for name in self.changed_data}
 
-
-class RideForm(BootstrapFormMixin, forms.ModelForm):
+class RideForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
     speed_ranges = forms.ModelMultipleChoiceField(
         label='Speed ranges',
         queryset=SpeedRange.objects.all(),

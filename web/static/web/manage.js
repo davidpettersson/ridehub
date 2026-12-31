@@ -48,10 +48,13 @@ function setUpQuickChoices(select) {
         if (source.value) {
             target.value = shiftFromStart(source.value, select.value);
         } else {
+            select.value = '';
             source.focus();
         }
-        select.value = '';
     });
+    [source, target].forEach((input) => input.addEventListener('input', () => {
+        select.value = '';
+    }));
 }
 
 function setUpSearch(select) {
@@ -81,4 +84,14 @@ function setUpSearch(select) {
 document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-quick-set]').forEach(setUpQuickChoices);
     document.querySelectorAll('[data-searchable]').forEach(setUpSearch);
+});
+
+window.addEventListener('load', () => {
+    document.querySelectorAll('.manage-page [role=textbox]').forEach((editor) => {
+        const label = editor.closest('.mb-3')?.querySelector('label');
+        if (label) {
+            editor.setAttribute('aria-label', label.textContent.trim());
+            label.addEventListener('click', () => editor.focus());
+        }
+    });
 });

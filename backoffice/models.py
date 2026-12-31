@@ -697,7 +697,7 @@ class Ride(models.Model):
 
     speed_ranges = models.ManyToManyField(
         SpeedRange,
-        help_text='Riders choose one of these when they register.',
+        blank=True,
     )
 
     ordering = models.PositiveIntegerField(
