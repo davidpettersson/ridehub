@@ -66,6 +66,24 @@ class BaseManageTestCase(TestCase):
         return reg
 
 
+class CancelledEventTests(BaseManageTestCase):
+    def test_riders_cannot_be_added_to_a_cancelled_event(self):
+        # Arrange
+        self.client.force_login(self.staff_user)
+        add_url = reverse('staff_registration_add', args=[self.event.id])
+        manage_url = reverse('event_registrations_manage', args=[self.event.id])
+        offered = self.client.get(manage_url)
+        self.event.cancel()
+        self.event.save()
+
+        # Act & Assert
+        self.assertContains(offered, add_url)
+        self.assertNotContains(self.client.get(manage_url), add_url)
+        for method in (self.client.get, self.client.post):
+            self.assertRedirects(method(add_url), reverse('event_detail', args=[self.event.id]))
+        self.assertFalse(Registration.objects.exists())
+
+
 class ManagePageAvailabilityTests(BaseManageTestCase):
     def _make_event_old(self):
         self.event.starts_at = timezone.now() - timezone.timedelta(hours=80)

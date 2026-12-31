@@ -41,7 +41,7 @@
         <p class="small text-muted mb-2">
             Club volunteer with an @ottawabicycleclub.ca account?
         </p>
-        <a href="{% url 'microsoft_login' %}"
+        <a href="{% url 'microsoft_login' %}{% if next_url %}?next={{ next_url|urlencode:'' }}{% endif %}"
            class="btn btn-outline-secondary d-inline-flex align-items-center gap-2">
             <svg class="me-1" width="16" height="16" viewBox="0 0 21 21">
                 <rect x="1" y="1" width="9" height="9" fill="#f25022"/>

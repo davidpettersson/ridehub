@@ -1315,22 +1315,14 @@ class EventDetailViewTests(BaseEventViewTestCase):
 
 
 class EventDetailStaffActionsTests(BaseEventViewTestCase):
-    """Tests for the staff action buttons on the event_detail view."""
-
     def setUp(self):
         super().setUp()
         self.url = reverse('event_detail', kwargs={'event_id': self.event.id})
-        self.changelist_url = reverse('admin:backoffice_event_changelist')
+        self.manage_url = reverse('manage:event_detail', args=[self.event.id])
+        self.duplicate_url = reverse('manage:event_duplicate', args=[self.event.id])
+        self.cancel_url = reverse('manage:event_cancel', args=[self.event.id])
 
-    def _grant_event_admin_permissions(self):
-        self.staff_user.user_permissions.set(
-            Permission.objects.filter(
-                content_type=ContentType.objects.get_for_model(Event),
-                codename__in=('view_event', 'add_event', 'change_event'),
-            )
-        )
-
-    def test_staff_sees_cancel_and_duplicate_buttons(self):
+    def test_staff_buttons_open_the_management_pages(self):
         # Arrange
         self.client.login(username='staff_user', password='password123')
 
@@ -1338,12 +1330,14 @@ class EventDetailStaffActionsTests(BaseEventViewTestCase):
         response = self.client.get(self.url)
 
         # Assert
-        self.assertContains(response, 'Cancel event')
-        self.assertContains(response, 'Duplicate event')
-        self.assertContains(response, f'action="{self.changelist_url}"')
-        self.assertContains(response, 'value="cancel_event"')
-        self.assertContains(response, 'value="duplicate_event"')
-        self.assertContains(response, f'name="_selected_action" value="{self.event.id}"', count=2)
+        for text, url in (
+                ('Manage event', self.manage_url), ('Duplicate event', self.duplicate_url),
+                ('Cancel event', self.cancel_url)):
+            with self.subTest(text=text):
+                self.assertContains(response, text)
+                self.assertContains(response, f'href="{url}"', count=1)
+                self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertNotContains(response, '/admin/backoffice')
 
     def test_non_staff_sees_no_staff_action_buttons(self):
         # Arrange
@@ -1353,10 +1347,8 @@ class EventDetailStaffActionsTests(BaseEventViewTestCase):
         response = self.client.get(self.url)
 
         # Assert
-        self.assertNotContains(response, 'Cancel event')
-        self.assertNotContains(response, 'Duplicate event')
-        self.assertNotContains(response, 'value="cancel_event"')
-        self.assertNotContains(response, 'value="duplicate_event"')
+        for url in (self.manage_url, self.duplicate_url, self.cancel_url):
+            self.assertNotContains(response, url)
 
     def test_cancelled_event_hides_cancel_but_keeps_duplicate(self):
         # Arrange
@@ -1368,40 +1360,43 @@ class EventDetailStaffActionsTests(BaseEventViewTestCase):
         response = self.client.get(self.url)
 
         # Assert
-        self.assertNotContains(response, 'value="cancel_event"')
-        self.assertContains(response, 'value="duplicate_event"')
+        self.assertNotContains(response, self.cancel_url)
+        self.assertContains(response, self.duplicate_url)
 
-    def test_cancel_button_posts_to_admin_confirmation_page(self):
+    def test_staff_buttons_load_whole_pages(self):
         # Arrange
-        self._grant_event_admin_permissions()
         self.client.login(username='staff_user', password='password123')
 
         # Act
-        response = self.client.post(self.changelist_url, {
-            'action': 'cancel_event',
-            '_selected_action': str(self.event.id),
-        })
+        content = self.client.get(self.url).content.decode()
 
         # Assert
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, 'admin/backoffice/event/cancel_selected.html')
-        self.assertEqual(list(response.context['queryset']), [self.event])
+        start = content.rindex('<div', 0, content.index(self.manage_url))
+        self.assertIn('hx-boost="false"', content[start:content.index('>', start)])
 
-    def test_duplicate_button_posts_to_admin_confirmation_page(self):
+
+class AdminLinkTests(BaseEventViewTestCase):
+    def test_admin_link_is_in_the_account_menu_for_people_with_admin_rights(self):
         # Arrange
-        self._grant_event_admin_permissions()
-        self.client.login(username='staff_user', password='password123')
+        permitted = User.objects.create_user(username='permitted', is_staff=True)
+        permitted.user_permissions.add(Permission.objects.get(
+            content_type=ContentType.objects.get_for_model(Event), codename='change_event'))
+        superuser = User.objects.create_superuser(username='superuser')
+        not_staff = User.objects.create_user(username='not_staff')
+        not_staff.user_permissions.set(permitted.user_permissions.all())
+        cases = [(permitted, 2), (superuser, 2), (self.staff_user, 0), (self.user, 0), (not_staff, 0)]
 
-        # Act
-        response = self.client.post(self.changelist_url, {
-            'action': 'duplicate_event',
-            '_selected_action': str(self.event.id),
-        })
+        for user, count in cases:
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
 
-        # Assert
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, 'admin/backoffice/event/duplicate_selected.html')
-        self.assertEqual(list(response.context['queryset']), [self.event])
+                # Act
+                response = self.client.get(reverse('upcoming'))
+
+                # Assert
+                self.assertContains(response, f'href="{reverse("admin:index")}"', count=count)
+                self.assertContains(
+                    response, f'href="{reverse("manage:index")}"', count=2 if user.is_staff else 0)
 
 
 class ArchivedEventDetailViewTests(BaseEventViewTestCase):

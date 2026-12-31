@@ -1,6 +1,7 @@
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.core.exceptions import ValidationError
 from django.urls import reverse
 from django.utils import timezone
 
@@ -236,6 +237,235 @@ class EventEditViewTests(BaseEventFormTestCase):
         self.assertEqual((saved.name, saved.location, saved.state),
                          ('New Name', 'New Place', Event.STATE_CANCELLED))
 
+    def test_two_editors_keep_each_others_changes(self):
+        # Arrange
+        first, second = self._open_form(self.url), self._open_form(self.url)
+
+        # Act
+        self.client.post(self.url, {**second, 'location': 'New Place', 'registration_limit': 15})
+        response = self.client.post(self.url, {**first, 'name': 'New Name'}, follow=True)
+
+        # Assert
+        self.assertContains(response, 'The event is saved.')
+        saved = self._saved()
+        self.assertEqual((saved.name, saved.location, saved.registration_limit), ('New Name', 'New Place', 15))
+        self.assertEqual(AuditEvent.objects.latest('id').details['fields'], ['name'])
+
+    def test_two_editors_changing_the_same_thing_have_to_decide(self):
+        # Arrange
+        first, second = self._open_form(self.url), self._open_form(self.url)
+        self.client.post(self.url, {**second, 'location': 'Their Place', 'registration_limit': 15})
+
+        # Act
+        mine = {**first, 'location': 'My Place', 'name': 'New Name'}
+        refused = self.client.post(self.url, mine)
+        unchanged = self._saved()
+        accepted = self.client.post(self.url, self._fields_shown_on(refused))
+
+        # Assert
+        self.assertEqual(list(refused.context['form'].errors), ['location'])
+        self.assertContains(refused, 'Someone else changed this')
+        self.assertContains(refused, 'My Place')
+        self.assertEqual((unchanged.name, unchanged.location), ('Sunday Ride', 'Their Place'))
+        self.assertEqual(accepted.status_code, 302)
+        saved = self._saved()
+        self.assertEqual((saved.name, saved.location, saved.registration_limit), ('New Name', 'My Place', 15))
+
+    def test_same_change_by_two_editors_is_fine(self):
+        # Arrange
+        first, second = self._open_form(self.url), self._open_form(self.url)
+
+        # Act
+        for data in (first, second):
+            response = self.client.post(self.url, {**data, 'location': 'New Place'})
+
+            # Assert
+            self.assertEqual(response.status_code, 302)
+
+    def test_rider_registering_while_the_page_is_open_stops_a_date_change(self):
+        for changes in ({'starts_at': self._local(self.now + timedelta(days=20))}, {'all_day': 'on'}):
+            with self.subTest(changes=changes):
+                # Arrange
+                Registration.objects.all().delete()
+                opened = self._open_form(self.url)
+                self._create_registration(self.event)
+                data = {**opened, **changes, 'location': 'New Place',
+                        'ends_at': self._local(self.now + timedelta(days=21))}
+
+                # Act
+                refused = self.client.post(self.url, data)
+
+                # Assert
+                self.assertEqual(list(refused.context['form'].errors), list(changes))
+                self.assertContains(refused, 'Riders registered while you were editing')
+                saved = self._saved()
+                self.assertEqual((saved.starts_at, saved.all_day, saved.location), (self.event.starts_at, False, 'Park'))
+
+    def test_saving_again_after_a_refused_date_change_keeps_the_event_whole(self):
+        # Arrange
+        opened = self._open_form(self.url)
+        registration = self._create_registration(self.event)
+        moved = self.now + timedelta(days=20)
+        data = {
+            **opened, 'location': 'New Place', 'starts_at': self._local(moved),
+            'ends_at': self._local(moved + timedelta(hours=2)), 'registration_closes_at': self._local(moved)}
+
+        # Act
+        refused = self.client.post(self.url, data)
+        self.client.post(self.url, self._fields_shown_on(refused))
+
+        # Assert
+        saved = self._saved()
+        self.assertEqual((saved.starts_at, saved.ends_at, saved.registration_closes_at, saved.location), (
+            self.event.starts_at, self.event.ends_at, self.event.registration_closes_at, 'New Place'))
+        self.assertEqual(self._saved().registration_set.get(), registration)
+
+    def test_fields_that_unlock_keep_their_values_until_shown(self):
+        # Arrange
+        Event.objects.update(all_day=True, ends_at=self.now + timedelta(days=4))
+        registration = self._create_registration(self.event)
+        opened = self._open_form(self.url)
+        registration.delete()
+        starts_at = self._local(self.now + timedelta(days=2))
+
+        # Act
+        first = self.client.post(self.url, {**opened, 'location': 'New Place'})
+        after_first = self._saved()
+        second = self.client.post(self.url, {**opened, 'name': '', 'starts_at': starts_at})
+        form = second.context['form']
+        self.client.post(self.url, {
+            **self._fields_shown_on(second), 'name': 'Newer Name', 'starts_at': starts_at,
+            'registration_closes_at': starts_at})
+
+        # Assert
+        self.assertNotIn('starts_at', opened)
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(
+            (after_first.location, after_first.starts_at, after_first.program, after_first.all_day),
+            ('New Place', self.event.starts_at, self.program, True))
+        self.assertEqual(list(form.errors), ['name'])
+        self.assertEqual(form['starts_at'].value(), self._local(self.event.starts_at))
+        saved = self._saved()
+        self.assertEqual((saved.name, self._local(saved.starts_at)), ('Newer Name', starts_at))
+
+    def test_untouched_fields_follow_what_someone_else_saved(self):
+        earlier, later = self.now + timedelta(days=1), self.now + timedelta(days=30)
+        new_program = Program.objects.create(name='New Program')
+        cases = {
+            'moved earlier': {'starts_at': earlier, 'registration_closes_at': earlier, 'ends_at': None},
+            'moved later': {'starts_at': later, 'registration_closes_at': later, 'ends_at': None},
+            'other program': {'program': new_program},
+            'registration here': {'external_registration_url': ''},
+        }
+        for name, changes in cases.items():
+            with self.subTest(name=name):
+                # Arrange
+                Registration.objects.all().delete()
+                Program.objects.update(archived=False)
+                Event.objects.update(
+                    name='Sunday Ride', program=self.program, starts_at=self.event.starts_at,
+                    ends_at=self.event.starts_at + timedelta(hours=2),
+                    registration_closes_at=self.event.starts_at, external_registration_url='https://example.com')
+                opened = self._open_form(self.url)
+                Event.objects.update(**changes)
+                Program.objects.filter(pk=self.program.pk).update(archived=name == 'other program')
+                self._create_registration(self.event)
+
+                # Act
+                response = self.client.post(self.url, {**opened, 'name': 'New Name'})
+
+                # Assert
+                self.assertEqual(response.status_code, 302)
+                saved = self._saved()
+                self.assertEqual(saved.name, 'New Name')
+                for field, value in changes.items():
+                    self.assertEqual(getattr(saved, field), value)
+
+    def test_input_is_kept_when_it_no_longer_fits_what_someone_else_saved(self):
+        # Arrange
+        opened = self._open_form(self.url)
+        earlier = self.now + timedelta(days=1)
+        Event.objects.update(starts_at=earlier, registration_closes_at=earlier)
+
+        # Act
+        response = self.client.post(self.url, {
+            **opened, 'name': 'New Name', 'registration_closes_at': self._local(self.now + timedelta(days=2))})
+
+        # Assert
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'New Name')
+        self.assertIn('registration_closes_at', response.context['form'].errors)
+        self.assertEqual(self._saved().starts_at, earlier)
+
+    def test_spacing_and_line_endings_are_not_changes(self):
+        # Arrange
+        Event.objects.update(description='<p>a</p>\n<p>b</p>\n', location=' Park ')
+        opened = self._open_form(self.url)
+
+        # Act
+        response = self.client.post(self.url, {
+            **opened, 'description': '<p>a</p>\r\n<p>b</p>\r\n', 'location': 'Park'}, follow=True)
+
+        # Assert
+        self.assertContains(response, 'There was nothing to change.')
+
+    def test_cleaning_an_untouched_description_is_not_a_change(self):
+        # Arrange
+        Event.objects.update(description='<p onclick="x()">Bring water</p>')
+
+        # Act
+        self.client.post(self.url, {**self._open_form(self.url), 'name': 'New Name'})
+
+        # Assert
+        self.assertEqual(AuditEvent.objects.get().details['fields'], ['name'])
+
+    def test_existing_external_address_can_stay_when_riders_registered(self):
+        # Arrange
+        Event.objects.update(external_registration_url='https://example.com/a')
+        self._create_registration(self.event)
+
+        # Act
+        response = self.client.post(
+            self.url, {**self._open_form(self.url), 'external_registration_url': 'https://example.com/b'})
+
+        # Assert
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self._saved().external_registration_url, 'https://example.com/b')
+
+    def test_registering_riders_do_not_stop_other_changes(self):
+        # Arrange
+        opened = self._open_form(self.url)
+        self._create_registration(self.event)
+
+        # Act
+        response = self.client.post(self.url, {**opened, 'location': 'New Place'})
+
+        # Assert
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual((self._saved().location, self._saved().starts_at), ('New Place', self.event.starts_at))
+
+    def test_strange_shown_values_do_no_harm(self):
+        for shown in ('', 'x', '[]', '{}', '{"name": 5}', '{"state": "x", "id": 1}', 'null', '[' * 100000):
+            with self.subTest(shown=shown):
+                # Act
+                response = self.client.post(self.url, {**self._open_form(self.url), 'shown_values': shown})
+
+                # Assert
+                self.assertIn(response.status_code, (200, 302))
+                self.assertEqual((self._saved().name, self._saved().state), ('Sunday Ride', Event.STATE_LIVE))
+
+    def test_registration_cannot_move_elsewhere_once_riders_register(self):
+        # Arrange
+        self._create_registration(self.event)
+
+        # Act
+        response = self.client.post(
+            self.url, {**self._open_form(self.url), 'external_registration_url': 'https://example.com'})
+
+        # Assert
+        self.assertContains(response, 'Riders have already registered here')
+        self.assertEqual(self._saved().external_registration_url, '')
+
     def test_archived_events_are_gone(self):
         # Arrange
         Event.objects.update(state=Event.STATE_ARCHIVED)
@@ -247,13 +477,38 @@ class EventEditViewTests(BaseEventFormTestCase):
 
     def test_saving_without_changes_records_nothing(self):
         # Arrange
-        moment = self.now.replace(second=0, microsecond=0) + timedelta(days=3)
-        Event.objects.update(starts_at=moment, registration_closes_at=moment)
-        self.event = self._saved()
+        starts_at = self.now.replace(second=30) + timedelta(days=3)
+        Event.objects.update(starts_at=starts_at, registration_closes_at=starts_at - timedelta(minutes=5))
 
         # Act
-        response = self.client.post(self.url, self._data_for(self.event), follow=True)
+        response = self.client.post(self.url, self._open_form(self.url), follow=True)
 
         # Assert
         self.assertContains(response, 'There was nothing to change.')
         self.assertFalse(AuditEvent.objects.exists())
+        self.assertEqual(self._saved().starts_at, starts_at)
+
+    def test_times_around_clock_changes(self):
+        cases = [
+            ('2027-11-07T01:30', '2027-11-07T05:30:00+00:00'),
+            (' 2027-11-07T01:30', '2027-11-07T05:30:00+00:00'),
+            ('2027-03-14T02:30', None),
+        ]
+        for value, expected in cases:
+            with self.subTest(value=value):
+                # Act
+                response = self.client.post(
+                    reverse('manage:event_create'),
+                    self._data(starts_at=value, ends_at='', registration_closes_at='2027-01-01T10:00'))
+
+                # Assert
+                if expected:
+                    self.assertEqual(Event.objects.latest('id').starts_at.isoformat(), expected)
+                else:
+                    self.assertContains(response, 'the clocks go forward')
+
+    def test_invalid_updates_are_refused_by_the_service(self):
+        # Act & Assert
+        with self.assertRaises(ValidationError):
+            EventService().update_event(self.event, {'registration_limit': -1}, self.volunteer)
+        self.assertEqual(self._saved().registration_limit, 20)

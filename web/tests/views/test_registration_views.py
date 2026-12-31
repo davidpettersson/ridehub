@@ -1460,6 +1460,31 @@ class RegistrationVerifyViewTests(TestCase):
         self.assertTemplateUsed(response, 'web/registrations/verification_failed.html')
         self.assertEqual(response.context['reason'], 'not_found')
 
+    def test_verify_while_registration_is_paused_says_so_and_signs_nobody_in(self):
+        # Arrange
+        Event.objects.filter(pk=self.event.pk).update(state=Event.STATE_DRAFT)
+        token = TimestampSigner(salt=VERIFICATION_TOKEN_SALT).sign(str(self.registration.id))
+
+        # Act
+        response = self.client.get(reverse('registration_verify') + f'?token={token}')
+
+        # Assert
+        self.assertContains(response, 'Registration Closed for Now')
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_verify_for_a_cancelled_event_says_so_and_signs_nobody_in(self):
+        # Arrange
+        self.event.cancel()
+        self.event.save()
+        token = TimestampSigner(salt=VERIFICATION_TOKEN_SALT).sign(str(self.registration.id))
+
+        # Act
+        response = self.client.get(reverse('registration_verify') + f'?token={token}')
+
+        # Assert
+        self.assertContains(response, 'This event has been cancelled, so you are not registered for it.')
+        self.assertNotIn('_auth_user_id', self.client.session)
+
     def test_verification_sent_page_renders(self):
         # Act
         response = self.client.get(reverse('registration_verification_sent'))

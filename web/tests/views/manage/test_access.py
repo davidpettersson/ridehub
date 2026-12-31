@@ -16,21 +16,24 @@ class ManagementAccessTests(BaseManageTestCase):
         self.event = self._create_event()
         self.ride = self._create_ride(self.event)
         self.registration = self._create_registration(self.event, ride=self.ride)
-        Route.objects.create(id=77, name='Hidden Route')
-        Program.objects.create(id=77, name='Hidden Program')
-        SpeedRange.objects.create(id=77, lower_limit=40)
-        Announcement.objects.create(
-            id=77, title='Hidden Announcement', text='Soon', begin_at=self.now, end_at=self.now + timedelta(days=1))
-        self.url_arguments = {
-            'event_id': self.event.id,
-            'ride_id': self.ride.id,
-            'record_id': 77,
+        starts, ends = self.now, self.now + timedelta(days=1)
+        self.records = {
+            'routes': Route.objects.create(name='Hidden Route'),
+            'programs': Program.objects.create(name='Hidden Program'),
+            'speed_ranges': SpeedRange.objects.create(lower_limit=40),
+            'announcements': Announcement.objects.create(
+                title='Hidden Announcement', text='Soon', begin_at=starts, end_at=ends),
         }
+
+    def _argument(self, name, pattern):
+        if name == 'record_id':
+            return self.records[pattern.default_args['section']].id
+        return {'event_id': self.event.id, 'ride_id': self.ride.id}[name]
 
     def _all_urls(self):
         return [
             reverse(f'manage:{pattern.name}', kwargs={
-                name: self.url_arguments[name] for name in pattern.pattern.converters
+                name: self._argument(name, pattern) for name in pattern.pattern.converters
             })
             for pattern in manage_urls.urlpatterns
         ]
@@ -94,7 +97,7 @@ class ManagementAccessTests(BaseManageTestCase):
         self.assertTrue(manage_urls.urlpatterns)
         for pattern in manage_urls.urlpatterns:
             with self.subTest(pattern=pattern.name):
-                self.assertLessEqual(set(pattern.pattern.converters), set(self.url_arguments))
+                self.assertLessEqual(set(pattern.pattern.converters), {'event_id', 'ride_id', 'record_id'})
 
 
 class ManagementAccessServiceTests(SimpleTestCase):

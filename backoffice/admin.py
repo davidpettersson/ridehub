@@ -7,7 +7,7 @@ from django.utils.html import format_html
 from audit.context import actor
 from backoffice.actions import archive_event, cancel_event, duplicate_event, reschedule_event
 from backoffice.models import Forecast, Ride, Route, Event, EventNotification, Program, SpeedRange, Registration, RegistrationSnapshot, Announcement, UserProfile, UserMembershipNumber
-from .forms import EventAdminForm
+from .forms import EventAdminForm, RideAdminForm
 
 
 class AuditedAdminMixin:
@@ -30,6 +30,7 @@ class AuditedAdminMixin:
 
 class RideInline(SortableStackedInline):
     model = Ride
+    form = RideAdminForm
     autocomplete_fields = ('route',)
     extra = 0
 

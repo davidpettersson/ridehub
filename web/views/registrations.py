@@ -5,18 +5,20 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.http import HttpResponse, HttpRequest, HttpResponseRedirect, HttpResponseBadRequest
 from django.shortcuts import render, get_object_or_404, redirect
-from django.utils.http import url_has_allowed_host_and_scheme
 from waffle import flag_is_active
 
 from backoffice.models import Event, Registration
 from backoffice.services.membership_service import MembershipService
 from backoffice.services.rate_limit_service import REGISTRATION_PER_ADDRESS, REGISTRATION_PER_EMAIL
-from backoffice.services.registration_service import RegistrationService, RegistrationDetail, RegistrationResult
+from backoffice.services.registration_service import (
+    EventChangedError, RegistrationService, RegistrationDetail, RegistrationResult,
+)
 from backoffice.services.request_service import RequestService
 from backoffice.services.user_service import UserDetail, UserService
 from backoffice.utils import lower_email
-from web.forms import RegistrationForm, RegistrationEditForm, MembershipNumberForm, bool_to_yes_no
+from web.forms import EVENT_CHANGED_MESSAGE, RegistrationForm, RegistrationEditForm, MembershipNumberForm, bool_to_yes_no
 from web.rate_limiting import limit_requests
+from web.utils import safe_redirect_target
 
 logger = logging.getLogger(__name__)
 
@@ -142,16 +144,28 @@ def registration_create(request: HttpRequest, event_id: int) -> HttpResponseRedi
             user_detail = _get_user_details(form)
             if user and user.email:
                 user_detail.email = user.email
-            result = registration_service.register(
-                user_detail=user_detail,
-                registration_detail=_get_registration_detail(form),
-                event=event,
-                request_detail=request_detail,
-                acting_user=request.user if request.user.is_authenticated else None)
+            try:
+                result = registration_service.register(
+                    user_detail=user_detail,
+                    registration_detail=_get_registration_detail(form),
+                    event=event,
+                    request_detail=request_detail,
+                    acting_user=request.user if request.user.is_authenticated else None)
+            except EventChangedError:
+                event = get_object_or_404(Event.objects.not_archived(), id=event_id)
+                form = RegistrationForm(request.POST, event=event, user=user, initial=initial_data)
+                form.add_error(None, EVENT_CHANGED_MESSAGE)
+                result = None
 
             if request.user.is_authenticated:
                 request.user.refresh_from_db()
                 update_session_auth_hash(request, request.user)
+
+            if result is None:
+                return _render_registration_form(request, event, form, initial_data)
+
+            if result == RegistrationResult.UNAVAILABLE:
+                return redirect('event_detail', event_id=event.id)
 
             if result == RegistrationResult.VERIFICATION_REQUIRED:
                 return redirect('registration_verification_sent')
@@ -173,7 +187,11 @@ def registration_create(request: HttpRequest, event_id: int) -> HttpResponseRedi
 
             return redirect('registration_submitted', event_id=event.id)
 
-    # Determine the selected ride (if any) to pre-select speed ranges
+    return _render_registration_form(request, event, form, initial_data)
+
+
+def _render_registration_form(request: HttpRequest, event: Event, form: RegistrationForm,
+                              initial_data: dict) -> HttpResponse:
     selected_ride_id = None
 
     if request.method == 'POST' and 'ride' in request.POST and request.POST['ride']:
@@ -195,16 +213,6 @@ def registration_create(request: HttpRequest, event_id: int) -> HttpResponseRedi
             name not in CONTACT_FIELDS + EMERGENCY_CONTACT_FIELDS for name in form.fields
         ),
     })
-
-
-def _safe_redirect_target(request: HttpRequest) -> str | None:
-    target = request.POST.get('next') or request.GET.get('next')
-
-    if target and url_has_allowed_host_and_scheme(
-            target, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
-        return target
-
-    return None
 
 
 def _submitted_selection(request: HttpRequest, field_name: str, current_id: int | None) -> int | None:
@@ -257,7 +265,7 @@ def registration_edit(request: HttpRequest, registration_id: int) -> HttpRespons
         return redirect('profile')
 
     event = registration.event
-    redirect_target = _safe_redirect_target(request)
+    redirect_target = safe_redirect_target(request)
     form = RegistrationEditForm(
         request.POST or None,
         event=event,

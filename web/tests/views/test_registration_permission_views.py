@@ -140,7 +140,11 @@ class RegistrationPermissionTests(BaseManageTestCase):
         self.assertNotContains(event_page, DENIED)
         self.assertContains(event_page, self._management_urls()['manage'])
         self.assertContains(self.client.get(self._management_urls()['manage']), 'private@example.com')
-        self.assertContains(self.client.get(reverse('riders_list', args=[self.event.id])), 'Hidden Surname')
+        riders = self.client.get(reverse('riders_list', args=[self.event.id]))
+        self.assertContains(riders, 'Hidden Surname')
+        self.assertContains(riders, self._management_urls()['manage'])
+        self.assertContains(
+            self.client.get(reverse('event_detail', args=[self.event.id])), self._management_urls()['manage'])
         self.assertContains(self.client.get('/helpers/changes_email_addresses'), 'newcomer@example.com')
 
     def test_ride_leaders_without_the_permission_keep_their_access(self):

@@ -68,6 +68,11 @@ permanent and an archived event can never be restored.
 An event that has confirmed registrations must be cancelled before it can be archived. Cancelling
 notifies the registrants; archiving afterwards is unguarded because that notification already went out.
 
+Riders can only be confirmed while the event is `live`. This covers signing up and following a
+verification link, which also sends no new link when the event is in another state. Both lock the event,
+so a rider is either confirmed before a cancellation and told about it, or not confirmed at all. Staff
+can still add riders to draft and announced events, but not to cancelled ones.
+
 ## Archival
 
 Archival is a permanent administrative cleanup step, not a member-facing one:

@@ -1,6 +1,9 @@
+from unittest.mock import patch
+
 from django.urls import reverse
 
 from backoffice.models import Registration, Ride, Route, SpeedRange
+from backoffice.services.ride_service import RideService
 from web.tests.views.manage.base import BaseManageTestCase
 
 
@@ -74,6 +77,91 @@ class RideViewTests(BaseManageTestCase):
         self.assertContains(response, 'Riders have already chosen 20-24 km/h')
         self.assertContains(response, '1 rider chose this ride')
         self.assertEqual(list(self.ride.speed_ranges.all()), [self.speed_range])
+
+    def test_two_editors_keep_each_others_changes(self):
+        # Arrange
+        other = SpeedRange.objects.create(lower_limit=30)
+        url = self._url('ride_edit', self.ride)
+        first, second = self._open_form(url), self._open_form(url)
+
+        # Act
+        self.client.post(url, {**second, 'speed_ranges': [self.speed_range.id, other.id]})
+        self.client.post(url, {**first, 'name': 'Renamed'})
+        conflict = self.client.post(url, {**second, 'name': 'Mine'})
+
+        # Assert
+        ride = Ride.objects.get()
+        self.assertEqual((ride.name, ride.speed_ranges.count()), ('Renamed', 2))
+        self.assertEqual(list(conflict.context['form'].errors), ['name'])
+
+    def test_speed_ranges_follow_what_someone_else_saved(self):
+        # Arrange
+        other = SpeedRange.objects.create(lower_limit=30)
+        url = self._url('ride_edit', self.ride)
+        opened = self._open_form(url)
+        self.ride.speed_ranges.add(other)
+        self._create_registration(self.event, ride=self.ride, speed_range_preference=other)
+
+        # Act
+        response = self.client.post(url, {**opened, 'name': 'Renamed'})
+
+        # Assert
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(set(Ride.objects.get().speed_ranges.all()), {self.speed_range, other})
+
+    def test_order_of_speed_ranges_is_not_a_change(self):
+        # Arrange
+        other = SpeedRange.objects.create(lower_limit=30)
+        self.ride.speed_ranges.add(other)
+        url = self._url('ride_edit', self.ride)
+
+        for order in ([self.speed_range.id, other.id], [other.id, self.speed_range.id]):
+            with self.subTest(order=order):
+                # Act
+                response = self.client.post(url, {**self._open_form(url), 'speed_ranges': order}, follow=True)
+
+                # Assert
+                self.assertContains(response, 'There was nothing to change.')
+
+    def test_losing_a_race_shows_a_message(self):
+        cases = [('ride_edit', 'update_ride'), ('ride_move', 'move_ride'), ('ride_remove', 'remove_ride')]
+        for name, method in cases:
+            with self.subTest(name=name), patch.object(RideService, method, side_effect=ValueError):
+                # Act
+                response = self.client.post(self._url(name, self.ride), self._data(name='New'), follow=True)
+
+                # Assert
+                self.assertContains(response, 'Nothing was changed')
+        Ride.objects.update(deleted=True)
+        with patch.object(RideService, 'restore_ride', side_effect=ValueError):
+            self.assertContains(
+                self.client.post(self._url('ride_restore', self.ride), follow=True), 'Nothing was changed')
+
+    def test_a_ride_can_be_removed_after_a_rider_moved_away(self):
+        # Arrange
+        second = self._create_ride(self.event, name='Second Ride')
+        registration = self._create_registration(
+            self.event, ride=self.ride, speed_range_preference=self.speed_range, user=self.member)
+        self.client.force_login(self.member)
+        moved = self.client.post(reverse('registration_edit', args=[registration.id]), {
+            'ride': second.id, 'speed_range_preference': self.speed_range.id, 'emergency_contact_name': 'Pat',
+            'emergency_contact_phone': '613 555 0199', 'membership_confirmation': 'on'})
+        self.client.force_login(self.volunteer)
+
+        # Act
+        response = self.client.post(self._url('ride_remove', self.ride), follow=True)
+
+        # Assert
+        self.assertEqual(moved.status_code, 302)
+        self.assertEqual(Registration.objects.get().ride, second)
+        self.assertContains(response, 'First Ride is removed.')
+        self.assertTrue(Ride.objects.get(pk=self.ride.pk).deleted)
+
+    def test_removing_the_only_ride_says_so(self):
+        # Act & Assert
+        self.assertContains(self.client.get(self._url('ride_remove', self.ride)), 'only ride of this event')
+        self._create_ride(self.event, name='Second Ride')
+        self.assertNotContains(self.client.get(self._url('ride_remove', self.ride)), 'only ride of this event')
 
     def test_rides_are_reordered(self):
         # Arrange

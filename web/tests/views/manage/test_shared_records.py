@@ -2,6 +2,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError
 from django.urls import reverse
 from django.utils import timezone
 
@@ -58,13 +59,17 @@ class SharedRecordTests(BaseSharedRecordTestCase):
             ('route', {'name': ''}, 'name'),
             ('route', {'name': 'A', 'url': 'javascript:alert(1)'}, 'url'),
             ('route', {'name': 'A', 'distance': -1}, 'distance'),
+            ('route', {'name': 'A', 'url': 'https://example.com/routes/1'}, 'url'),
+            ('route', {'name': 'A', 'url': 'https://ridewithgps.com/routes/1?privacy_code=x'}, 'url'),
+            ('program', {'name': 'A', 'article': 'a', 'color': '#fff'}, 'color'),
             ('program', {'name': '', 'article': 'a'}, 'name'),
             ('program', {'name': 'A', 'article': 'a', 'color': 'red;background:url(x)'}, 'color'),
             ('speed_range', {'lower_limit': 20, 'upper_limit': 10}, 'upper_limit'),
             ('speed_range', {'lower_limit': 20, 'upper_limit': 24}, '__all__'),
             ('announcement', self._announcement_data(end_at=self._local(self.now - timedelta(days=2))), 'end_at'),
             ('announcement', self._announcement_data(end_at='9999-12-31T23:59'), 'end_at'),
-            ('announcement', self._announcement_data(text=''), 'text'),
+            *[('announcement', self._announcement_data(text=text), 'text') for text in (
+                '', '<p></p>', '<p>&nbsp;</p>', '<script>x()</script>', f'<p>{"x" * 6000}</p>')],
         ]
         for kind, data, field in cases:
             with self.subTest(kind=kind, field=field):
@@ -99,6 +104,117 @@ class SharedRecordTests(BaseSharedRecordTestCase):
         self.assertContains(response, 'There was nothing to change.')
         self.assertFalse(AuditEvent.objects.exists())
 
+    def test_two_editors_keep_each_others_changes(self):
+        # Arrange
+        url = self._url('route_edit', self.route)
+        first, second = self._open_form(url), self._open_form(url)
+
+        # Act
+        self.client.post(url, {**second, 'distance': 75})
+        self.client.post(url, {**first, 'name': 'River Loop West'})
+        conflict = self.client.post(url, {**first, 'distance': 80})
+
+        # Assert
+        route = Route.objects.get()
+        self.assertEqual((route.name, route.distance), ('River Loop West', 75))
+        self.assertEqual(list(conflict.context['form'].errors), ['distance'])
+
+    def test_failing_to_add_keeps_the_form(self):
+        for error, message in ((ValidationError('Already there'), 'Already there'),
+                               (IntegrityError(), 'This route was not added.')):
+            with self.subTest(error=error), patch.object(SharedRecordService, 'create', side_effect=error):
+                # Act
+                response = self.client.post(self._url('route_create'), {'name': 'My Route'})
+
+                # Assert
+                self.assertContains(response, message)
+                self.assertContains(response, 'My Route')
+
+    def test_old_values_do_not_stop_other_changes(self):
+        # Arrange
+        Route.objects.update(url='https://ridewithgps.com/routes/1?privacy_code=x')
+        Program.objects.update(color='#fff')
+        announcement = Announcement.objects.create(
+            title='Old', text=f'<p>{"x" * 6000}</p>', begin_at=self.now, end_at=self.now + timedelta(days=1))
+        cases = [('route', self.route, 'name'), ('program', self.program, 'name'),
+                 ('announcement', announcement, 'title')]
+
+        for kind, record, field in cases:
+            with self.subTest(kind=kind):
+                # Act
+                url = self._url(f'{kind}_edit', record)
+                self.client.post(url, {**self._open_form(url), field: 'New Name'})
+
+                # Assert
+                record.refresh_from_db()
+                self.assertEqual(getattr(record, field), 'New Name')
+
+    def test_untouched_link_follows_what_someone_else_saved(self):
+        # Arrange
+        Route.objects.update(url='https://ridewithgps.com/routes/1?privacy_code=x')
+        url = self._url('route_edit', self.route)
+        opened = self._open_form(url)
+        Route.objects.update(url='https://ridewithgps.com/routes/1')
+
+        # Act
+        response = self.client.post(url, {**opened, 'name': 'New Name'})
+
+        # Assert
+        self.assertEqual(response.status_code, 302)
+        route = Route.objects.get()
+        self.assertEqual((route.name, route.url), ('New Name', 'https://ridewithgps.com/routes/1'))
+
+    def test_preview_shows_what_someone_else_saved(self):
+        # Arrange
+        announcement = Announcement.objects.create(
+            title='Roads', text='<p>All open</p>', begin_at=self.now, end_at=self.now + timedelta(days=1))
+        url = self._url('announcement_edit', announcement)
+        opened = self._open_form(url)
+        Announcement.objects.update(text='<p>Road closed</p>')
+
+        # Act
+        response = self.client.post(url, {**opened, 'title': 'New Title', 'preview': 'yes'})
+
+        # Assert
+        self.assertEqual((response.context['preview'].title, response.context['preview'].text),
+                         ('New Title', '<p>Road closed</p>'))
+
+    def test_failing_to_save_a_change_shows_a_message(self):
+        for error in (ValidationError('Same'), IntegrityError(), Route.DoesNotExist()):
+            with self.subTest(error=error), patch.object(SharedRecordService, 'update', side_effect=error):
+                # Act
+                url = self._url('route_edit', self.route)
+                response = self.client.post(url, {**self._open_form(url), 'name': 'New Name'}, follow=True)
+
+                # Assert
+                self.assertContains(response, 'Nothing was saved')
+
+    def test_past_use_is_mentioned(self):
+        # Arrange
+        self._create_ride(self._create_event(days=-3))
+
+        for kind, record in (('program', self.program), ('route', self.route), ('speed_range', self.speed_range)):
+            with self.subTest(kind=kind):
+                # Act & Assert
+                self.assertContains(self.client.get(self._url(f'{kind}_edit', record)), 'No upcoming events use this')
+
+    def test_all_fields_can_be_edited(self):
+        cases = [
+            ('route', {'name', 'url', 'distance', 'elevation_gain'}),
+            ('program', {'name', 'article', 'emoji', 'color', 'description'}),
+            ('speed_range', {'lower_limit', 'upper_limit'}),
+            ('announcement', {'title', 'text', 'type', 'audience', 'begin_at', 'end_at'}),
+        ]
+        for kind, fields in cases:
+            with self.subTest(kind=kind):
+                # Act
+                response = self.client.get(self._url(f'{kind}_create'))
+
+                # Assert
+                for field in fields:
+                    self.assertContains(response, f'name="{field}"')
+                self.assertEqual(set(response.context['form'].fields), fields)
+
     def test_losing_a_race_shows_a_message(self):
         for error in (ValidationError('Changed'), Route.DoesNotExist()):
             with self.subTest(error=error), patch.object(SharedRecordService, 'update', side_effect=error):
@@ -128,7 +244,7 @@ class SharedRecordTests(BaseSharedRecordTestCase):
                 # Arrange
                 url = self._url(f'{name}_list')
                 self.client.get(url)
-                with self.assertNumQueries(7 if name == 'route' else 6) as single:
+                with self.assertNumQueries(9 if name == 'route' else 8) as single:
                     self.client.get(url)
                 for number in range(4):
                     Route.objects.create(name=f'Route {number}')
@@ -160,6 +276,41 @@ class ArchiveRecordTests(BaseSharedRecordTestCase):
                     choices = self.client.get(form_pages[kind]).context['form'].fields[kind].queryset
                     self.assertEqual(record in choices, archived == 'no')
 
+    def test_edit_page_offers_what_is_possible(self):
+        cases = [
+            ({}, True, 'value="yes"', None),
+            ({'archived': True}, True, 'value="no"', None),
+            ({'deleted': True, 'archived': True}, False, None, 'gone from Ride with GPS'),
+            ({'last_imported_at': self.now}, True, 'value="yes"', 'imported from Ride with GPS'),
+        ]
+        for fields, has_button, button, notice in cases:
+            with self.subTest(fields=fields):
+                # Arrange
+                route = Route.objects.create(name='Loop', **fields)
+
+                # Act
+                response = self.client.get(self._url('route_edit', route))
+
+                # Assert
+                self.assertEqual(self._url('route_archive', route) in response.content.decode(), has_button)
+                for text in filter(None, (button, notice)):
+                    self.assertContains(response, text)
+
+    def test_lists_mark_archived_records_and_have_pages(self):
+        # Arrange
+        Route.objects.bulk_create(Route(name=f'Route {number:02}', archived=True) for number in range(51))
+        Program.objects.create(name='Old Program', archived=True)
+
+        # Act
+        first = self.client.get(self._url('route_list'), {'show': 'archived'})
+        second = self.client.get(self._url('route_list'), {'show': 'archived', 'page': 2})
+
+        # Assert
+        self.assertContains(first, '>Archived</span>', count=50)
+        self.assertContains(first, 'page=2')
+        self.assertContains(second, 'Route 50')
+        self.assertContains(self.client.get(self._url('program_list')), '>Archived</span>', count=1)
+
     def test_opening_the_address_changes_nothing(self):
         # Act
         response = self.client.get(self._url('program_archive', self.program), {'archived': 'yes'})
@@ -181,6 +332,17 @@ class ArchiveRecordTests(BaseSharedRecordTestCase):
 
 
 class DeleteRecordTests(BaseSharedRecordTestCase):
+    def test_delete_is_offered_for_unused_records(self):
+        # Arrange
+        announcement = Announcement.objects.create(
+            title='Hi', text='x', begin_at=self.now, end_at=self.now + timedelta(days=1))
+
+        for kind, record in (('speed_range', self.speed_range), ('announcement', announcement)):
+            with self.subTest(kind=kind):
+                # Act & Assert
+                self.assertContains(
+                    self.client.get(self._url(f'{kind}_edit', record)), self._url(f'{kind}_delete', record))
+
     def test_unused_speed_range_is_deleted_after_confirming(self):
         # Act
         page = self.client.get(self._url('speed_range_delete', self.speed_range))
@@ -222,6 +384,14 @@ class AnnouncementTests(BaseSharedRecordTestCase):
         self.assertContains(response, '<strong>other</strong> bridge')
         self.assertNotContains(response, '<script>alert(1)')
         self.assertFalse(Announcement.objects.exists())
+
+    def test_mistakes_are_shown_instead_of_a_preview(self):
+        # Act
+        response = self.client.post(self._url('announcement_create'), self._announcement_data(title='', preview='yes'))
+
+        # Assert
+        self.assertIn('title', response.context['form'].errors)
+        self.assertNotContains(response, "It isn't saved yet.")
 
     def test_preview_of_a_change_keeps_the_saved_version(self):
         # Arrange
@@ -273,3 +443,18 @@ class AnnouncementTests(BaseSharedRecordTestCase):
 
         # Assert
         self.assertFalse(Announcement.objects.exists())
+
+    def test_public_page_escapes_titles_and_separates_announcements(self):
+        # Arrange
+        for title in ('<b>First</b>', 'Second'):
+            Announcement.objects.create(
+                title=title, text='x', begin_at=self.now - timedelta(days=1), end_at=self.now + timedelta(days=1))
+        self.client.logout()
+
+        # Act
+        response = self.client.get(reverse('active_announcements'))
+
+        # Assert
+        self.assertContains(response, '&lt;b&gt;First&lt;/b&gt;')
+        self.assertContains(response, 'announcement-info mb-3"', count=1)
+        self.assertContains(response, 'announcement-info"', count=1)

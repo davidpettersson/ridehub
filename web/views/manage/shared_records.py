@@ -4,6 +4,7 @@ from django import forms
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
+from django.db import IntegrityError
 from django.db.models import Model
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -78,9 +79,15 @@ def record_create(request: HttpRequest, section: str) -> HttpResponse:
     form = section.form(request.POST or None)
 
     if form.is_valid() and 'preview' not in request.POST:
-        record = SharedRecordService().create(form.instance, request.user)
-        messages.success(request, f'{record} is added.')
-        return redirect(section.url('list'))
+        try:
+            record = SharedRecordService().create(form.instance, request.user)
+        except ValidationError as error:
+            form.add_error(None, error.messages)
+        except IntegrityError:
+            form.add_error(None, f'This {section.singular} was not added. Someone may have added the same one just now.')
+        else:
+            messages.success(request, f'{record} is added.')
+            return redirect(section.url('list'))
 
     return _render_form(request, section, form, is_new=True)
 
@@ -94,7 +101,7 @@ def record_edit(request: HttpRequest, section: str, record_id: int) -> HttpRespo
     if form.is_valid() and 'preview' not in request.POST:
         try:
             SharedRecordService().update(record, form.changes, request.user)
-        except (ValidationError, section.model.DoesNotExist):
+        except (ValidationError, IntegrityError, section.model.DoesNotExist):
             messages.error(request, 'Nothing was saved, because someone else changed this just now. Please try again.')
             return redirect(section.url('list'))
 

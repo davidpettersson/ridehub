@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en" class="h-100">
 {% load static %}
+{% load access_filters %}
 {% load gravatar %}
 {% load waffle_tags %}
 {% load nav_tags %}
@@ -52,7 +53,6 @@
               <a href="{% url 'help' %}" class="nav-link-obc{% if request.resolver_match.url_name == 'help' %} active{% endif %}">Help</a>
               {% if user.is_staff %}
               <a href="{% url 'manage:index' %}" class="nav-link-obc{% if request.resolver_match.namespace == 'manage' %} active{% endif %}">Manage</a>
-              <a href="{% url 'admin:index' %}" class="nav-link-obc">Admin</a>
               {% endif %}
             </div>
           </div>
@@ -67,7 +67,7 @@
                 <li><a class="dropdown-item" href="{% url 'profile' %}">
                   <i class="bi bi-person me-2"></i>Profile
                 </a></li>
-                {% if user.is_staff %}
+                {% if user|can_open_admin %}
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item" href="{% url 'admin:index' %}">
                   <i class="bi bi-gear me-2"></i>Admin
@@ -105,7 +105,7 @@
                 <li><a class="dropdown-item" href="{% url 'profile' %}">
                   <i class="bi bi-person me-2"></i>Profile
                 </a></li>
-                {% if user.is_staff %}
+                {% if user|can_open_admin %}
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item" href="{% url 'admin:index' %}">
                   <i class="bi bi-gear me-2"></i>Admin
@@ -132,7 +132,6 @@
           <a href="{% url 'help' %}" class="mobile-nav-link{% if request.resolver_match.url_name == 'help' %} active{% endif %}">Help</a>
           {% if user.is_staff %}
           <a href="{% url 'manage:index' %}" class="mobile-nav-link{% if request.resolver_match.namespace == 'manage' %} active{% endif %}">Manage</a>
-          <a href="{% url 'admin:index' %}" class="mobile-nav-link">Admin</a>
           {% endif %}
         </div>
       </div>

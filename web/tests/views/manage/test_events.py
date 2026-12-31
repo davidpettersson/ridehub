@@ -144,7 +144,7 @@ class ManageEventListTests(BaseManageTestCase):
         # Arrange
         self._create_event()
         self.client.get(self.url)
-        with self.assertNumQueries(8) as single:
+        with self.assertNumQueries(10) as single:
             self.client.get(self.url)
         for number in range(10):
             event = self._create_event(name=f'Ride {number}')

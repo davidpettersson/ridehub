@@ -4,6 +4,8 @@ from phonenumber_field.formfields import PhoneNumberField
 from backoffice.models import Registration, Event, Ride, SpeedRange, UserProfile
 from backoffice.services.registration_service import RegistrationService
 
+EVENT_CHANGED_MESSAGE = 'The event was changed just now. Please check your answers and submit again.'
+
 
 def bool_to_yes_no(value, choices_class):
     if value is None:

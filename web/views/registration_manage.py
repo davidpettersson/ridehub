@@ -11,10 +11,12 @@ from django_tables2 import RequestConfig
 from audit.services import AuditService
 from backoffice.models import Event, Registration
 from backoffice.services.management_access_service import ManagementAccessService
-from backoffice.services.registration_service import RegistrationDetail, RegistrationService
+from backoffice.services.registration_service import (
+    EventChangedError, EventClosedError, RegistrationDetail, RegistrationService,
+)
 from backoffice.services.user_service import UserDetail
 from web.filters import RegistrationFilter
-from web.forms import StaffRegistrationForm, bool_to_yes_no
+from web.forms import EVENT_CHANGED_MESSAGE, StaffRegistrationForm, bool_to_yes_no
 from web.tables import RegistrationTable
 
 
@@ -82,7 +84,7 @@ def event_registrations_manage(request: HttpRequest, event_id: int) -> HttpRespo
 def staff_registration_add(request: HttpRequest, event_id: int) -> HttpResponse:
     event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
-    if event.external_registration_url:
+    if event.external_registration_url or event.cancelled:
         return redirect('event_detail', event_id=event.id)
 
     if request.method == 'POST':
@@ -113,10 +115,20 @@ def staff_registration_add(request: HttpRequest, event_id: int) -> HttpResponse:
                 if 'prospective_member' in data else None,
             )
 
-            result = service.staff_register(user_detail, registration_detail, event, request.user)
-            if result is None:
-                form.add_error(None, "This person already has an active registration for this event.")
+            try:
+                result = service.staff_register(user_detail, registration_detail, event, request.user)
+            except EventClosedError:
+                return redirect('event_detail', event_id=event.id)
+            except EventChangedError:
+                event = get_object_or_404(Event.objects.not_archived(), id=event_id)
+                form = StaffRegistrationForm(request.POST, event=event)
+                form.add_error(None, EVENT_CHANGED_MESSAGE)
+                result = None
             else:
+                if result is None:
+                    form.add_error(None, "This person already has an active registration for this event.")
+
+            if result is not None:
                 return redirect('event_registrations_manage', event_id=event.id)
     else:
         form = StaffRegistrationForm(event=event)

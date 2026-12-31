@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django_fsm import TransitionNotAllowed
 
-from .models import LATEST_DATE, Event
+from .models import LATEST_DATE, Event, Ride
 from .widgets import EndsAtWidget, RegistrationClosesAtWidget
 
 
@@ -185,3 +185,15 @@ class EventAdminForm(forms.ModelForm):
             method()
 
         return super().save(commit=commit)
+
+
+class RideAdminForm(forms.ModelForm):
+    class Meta:
+        model = Ride
+        fields = '__all__'
+
+    def clean_speed_ranges(self):
+        speed_ranges = self.cleaned_data['speed_ranges']
+        if not speed_ranges and set(self.changed_data) - {'ordering', 'deleted'}:
+            raise ValidationError('Choose at least one speed range. Riders need one to register.')
+        return speed_ranges
