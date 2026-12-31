@@ -80,6 +80,20 @@ class SentryPrivacyTests(TestCase):
             'attributes': {'sentry.message.parameter.0': '[email]', 'code.line.number': 12},
         })
 
+    def test_login_token_is_removed_from_access_log(self):
+        # Arrange
+        log = {
+            'body': '203.0.113.1:0 - "GET /login/auth/?sesame=secret HTTP/1.1" 302',
+            'attributes': {'sentry.message.parameter.2': '/login/auth/?sesame=secret'},
+        }
+
+        # Act
+        scrubbed = _scrub_sentry_log(log, {})
+
+        # Assert
+        self.assertNotIn('secret', str(scrubbed))
+        self.assertIn('GET /login/auth/', scrubbed['body'])
+
     def test_registration_search_is_removed_from_request(self):
         # Arrange
         event = {'request': {

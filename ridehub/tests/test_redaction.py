@@ -36,6 +36,34 @@ class RedactTests(TestCase):
         # Assert
         self.assertEqual(redacted, {'a': ['[email]', {'b': ('[email]', 1, None)}]})
 
+    def test_redacts_sensitive_query_parameters(self):
+        # Arrange
+        lines = {
+            '"GET /login/auth/?sesame=AAAA-b_c HTTP/1.1" 302': '"GET /login/auth/?sesame=[Filtered] HTTP/1.1" 302',
+            '/registrations/verify?token=12:1abc:x-Y_z': '/registrations/verify?token=[Filtered]',
+            '/events/1/registrations/manage?ride=2&search=Jane%20Doe&page=3':
+                '/events/1/registrations/manage?ride=2&search=[Filtered]&page=3',
+            '/accounts/microsoft/login/callback/?code=0.AX&state=xyz':
+                '/accounts/microsoft/login/callback/?code=[Filtered]&state=[Filtered]',
+            'sesame=AAAA': 'sesame=[Filtered]',
+        }
+
+        # Act
+        redacted = [redact(line) for line in lines]
+
+        # Assert
+        self.assertEqual(redacted, list(lines.values()))
+
+    def test_keeps_other_query_parameters(self):
+        # Arrange
+        text = '"GET /calendar?program=2&postcode=K1A&date=2026-12 HTTP/1.1" 200'
+
+        # Act
+        redacted = redact(text)
+
+        # Assert
+        self.assertEqual(redacted, text)
+
     def test_leaves_other_text_unchanged(self):
         # Arrange
         text = 'User 12 withdrew registration 5 @ 10:30'
