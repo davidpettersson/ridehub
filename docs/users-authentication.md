@@ -113,7 +113,8 @@ the email as verified, and signs the user in. Signed-in users registering for
 themselves are confirmed directly and their email is considered verified
 automatically. The verification link is always sent to the account's own address,
 even if staff have edited the email on the registration, and it only signs the user
-in when the two addresses match. This nudges returning members to sign in rather than registering
+in when the two addresses match. If the event filled up before the link was followed,
+the rider is told they were declined and stays unregistered. This nudges returning members to sign in rather than registering
 anonymously.
 
 ## Rate Limits

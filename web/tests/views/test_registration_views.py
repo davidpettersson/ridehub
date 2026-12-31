@@ -1472,6 +1472,43 @@ class RegistrationVerifyViewTests(TestCase):
         self.assertContains(response, 'Registration Closed for Now')
         self.assertNotIn('_auth_user_id', self.client.session)
 
+    def test_verify_after_the_event_filled_up_says_the_rider_was_declined(self):
+        # Arrange
+        Event.objects.filter(pk=self.event.pk).update(registration_limit=1, name='Hills & Coffee')
+        Registration.objects.create(
+            event=self.event, name='Early Rider', first_name='Early', last_name='Rider',
+            email='early@example.com', state=Registration.STATE_CONFIRMED)
+        token = TimestampSigner(salt=VERIFICATION_TOKEN_SALT).sign(str(self.registration.id))
+
+        # Act
+        response = self.client.get(reverse('registration_verify') + f'?token={token}')
+
+        # Assert
+        self.assertContains(response, "You're Not Registered")
+        self.assertContains(response, 'Hills &amp; Coffee')
+        self.assertContains(
+            response, 'had no spots left when you confirmed your email address, so your registration was declined.')
+        self.assertContains(response, reverse('event_detail', args=[self.event.id]))
+        self.assertNotContains(response, 'Early Rider')
+        self.assertNotIn('_auth_user_id', self.client.session)
+        self.assertEqual(
+            Registration.objects.get(pk=self.registration.pk).state, Registration.STATE_UNVERIFIED)
+        self.assertEqual(mail.outbox, [])
+
+    def test_declined_rider_is_not_told_to_register_again_after_registration_closed(self):
+        # Arrange
+        Event.objects.filter(pk=self.event.pk).update(
+            registration_limit=0, registration_closes_at=timezone.now() - timezone.timedelta(minutes=5))
+        token = TimestampSigner(salt=VERIFICATION_TOKEN_SALT).sign(str(self.registration.id))
+
+        # Act
+        response = self.client.get(reverse('registration_verify') + f'?token={token}')
+
+        # Assert
+        self.assertContains(response, "You're Not Registered")
+        self.assertContains(response, 'A spot is only yours once you confirm.')
+        self.assertNotContains(response, 'register again')
+
     def test_verify_for_a_cancelled_event_says_so_and_signs_nobody_in(self):
         # Arrange
         self.event.cancel()
