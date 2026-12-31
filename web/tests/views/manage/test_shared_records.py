@@ -130,6 +130,65 @@ class SharedRecordTests(BaseSharedRecordTestCase):
                 self.assertContains(response, message)
                 self.assertContains(response, 'My Route')
 
+    def test_old_values_do_not_stop_other_changes(self):
+        # Arrange
+        Route.objects.update(url='https://ridewithgps.com/routes/1?privacy_code=x')
+        Program.objects.update(color='#fff')
+        announcement = Announcement.objects.create(
+            title='Old', text=f'<p>{"x" * 6000}</p>', begin_at=self.now, end_at=self.now + timedelta(days=1))
+        cases = [('route', self.route, 'name'), ('program', self.program, 'name'),
+                 ('announcement', announcement, 'title')]
+
+        for kind, record, field in cases:
+            with self.subTest(kind=kind):
+                # Act
+                url = self._url(f'{kind}_edit', record)
+                self.client.post(url, {**self._open_form(url), field: 'New Name'})
+
+                # Assert
+                record.refresh_from_db()
+                self.assertEqual(getattr(record, field), 'New Name')
+
+    def test_untouched_link_follows_what_someone_else_saved(self):
+        # Arrange
+        Route.objects.update(url='https://ridewithgps.com/routes/1?privacy_code=x')
+        url = self._url('route_edit', self.route)
+        opened = self._open_form(url)
+        Route.objects.update(url='https://ridewithgps.com/routes/1')
+
+        # Act
+        response = self.client.post(url, {**opened, 'name': 'New Name'})
+
+        # Assert
+        self.assertEqual(response.status_code, 302)
+        route = Route.objects.get()
+        self.assertEqual((route.name, route.url), ('New Name', 'https://ridewithgps.com/routes/1'))
+
+    def test_preview_shows_what_someone_else_saved(self):
+        # Arrange
+        announcement = Announcement.objects.create(
+            title='Roads', text='<p>All open</p>', begin_at=self.now, end_at=self.now + timedelta(days=1))
+        url = self._url('announcement_edit', announcement)
+        opened = self._open_form(url)
+        Announcement.objects.update(text='<p>Road closed</p>')
+
+        # Act
+        response = self.client.post(url, {**opened, 'title': 'New Title', 'preview': 'yes'})
+
+        # Assert
+        self.assertEqual((response.context['preview'].title, response.context['preview'].text),
+                         ('New Title', '<p>Road closed</p>'))
+
+    def test_failing_to_save_a_change_shows_a_message(self):
+        for error in (ValidationError('Same'), IntegrityError(), Route.DoesNotExist()):
+            with self.subTest(error=error), patch.object(SharedRecordService, 'update', side_effect=error):
+                # Act
+                url = self._url('route_edit', self.route)
+                response = self.client.post(url, {**self._open_form(url), 'name': 'New Name'}, follow=True)
+
+                # Assert
+                self.assertContains(response, 'Nothing was saved')
+
     def test_past_use_is_mentioned(self):
         # Arrange
         self._create_ride(self._create_event(days=-3))
@@ -137,7 +196,7 @@ class SharedRecordTests(BaseSharedRecordTestCase):
         for kind, record in (('program', self.program), ('route', self.route), ('speed_range', self.speed_range)):
             with self.subTest(kind=kind):
                 # Act & Assert
-                self.assertContains(self.client.get(self._url(f'{kind}_edit', record)), 'Only past events use this.')
+                self.assertContains(self.client.get(self._url(f'{kind}_edit', record)), 'No upcoming events use this')
 
     def test_all_fields_can_be_edited(self):
         cases = [

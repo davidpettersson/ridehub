@@ -310,7 +310,7 @@ class RouteForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
 
     def clean_url(self):
         url = self.cleaned_data['url']
-        if url and url != self.initial.get('url') and not ROUTE_URL.fullmatch(url):
+        if url and self.is_touched('url') and not ROUTE_URL.fullmatch(url):
             raise forms.ValidationError('Enter a link such as https://ridewithgps.com/routes/12345.')
         return url
 
@@ -334,7 +334,7 @@ class AnnouncementForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
         text = Announcement._meta.get_field('text').clean(self.cleaned_data['text'], self.instance)
         if not strip_tags(text).replace('&nbsp;', ' ').strip():
             raise forms.ValidationError('Write what people should know.')
-        if len(text) > ANNOUNCEMENT_LENGTH:
+        if self.is_touched('text') and len(text) > ANNOUNCEMENT_LENGTH:
             raise forms.ValidationError('This is too long for an announcement. Please shorten it.')
         return text
 
@@ -355,7 +355,7 @@ class ProgramForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
 
     def clean_color(self):
         color = self.cleaned_data['color']
-        if color and not re.fullmatch('#[0-9a-fA-F]{6}', color):
+        if color and self.is_touched('color') and not re.fullmatch('#[0-9a-fA-F]{6}', color):
             raise forms.ValidationError('Enter a color with six digits, such as #0077b6.')
         return color
 

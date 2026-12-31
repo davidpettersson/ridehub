@@ -19,7 +19,7 @@
             {% if usage.riders %}{{ usage.riders }} registered rider{{ usage.riders|pluralize }} chose it and won't be told.{% endif %}
         </div>
         {% elif usage.events %}
-        <div class="alert alert-info">Only past events use this. Changes here show up in them too.</div>
+        <div class="alert alert-info">No upcoming events use this, but changes here also show up in earlier ones.</div>
         {% endif %}
         {% if record.deleted %}
         <div class="alert alert-warning">This route is gone from Ride with GPS, so new rides can't use it.</div>

@@ -76,10 +76,11 @@ class SharedRecordServiceTests(TestCase):
         self._register(ride)
         self._register(ride, state=Registration.STATE_WITHDRAWN)
         self._register(self._create_ride(days=-3))
+        self._register(self._create_ride(days=-3, ends_at=self.now + timedelta(days=2)))
         self._register(self._create_ride(state=Event.STATE_CANCELLED))
 
         # Act & Assert
-        self.assertEqual(self.service.fetch_usage(self.speed_range).riders, 1)
+        self.assertEqual(self.service.fetch_usage(self.speed_range).riders, 2)
 
     def test_speed_ranges_in_use_cannot_be_deleted(self):
         # Arrange

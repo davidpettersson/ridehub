@@ -23,6 +23,9 @@ class EditConflictMixin:
             self.fields[name].disabled = True
             self._shown.pop(name, None)
 
+    def is_touched(self, name: str) -> bool:
+        return name in self._touched
+
     @property
     def shown_values(self) -> str:
         return json.dumps(self._shown)

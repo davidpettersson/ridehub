@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from datetime import datetime
 
 from django.contrib.auth.models import User
 from django.db import transaction
@@ -87,9 +86,7 @@ class SharedRecordService:
         riders = 0
         if isinstance(record, SpeedRange):
             riders = record.registration_set.filter(
-                state=Registration.STATE_CONFIRMED,
-                event__starts_at__gte=self._start_of_today(),
-            ).exclude(event__state__in=[Event.STATE_CANCELLED, Event.STATE_ARCHIVED]).count()
+                self._is_upcoming('event__'), state=Registration.STATE_CONFIRMED).count()
 
         counted = self._with_upcoming_events(type(record).objects.filter(pk=record.pk)).get()
         return RecordUsage(
@@ -119,10 +116,7 @@ class SharedRecordService:
 
     def _with_upcoming_events(self, records: QuerySet) -> QuerySet:
         lookup = EVENT_LOOKUPS[records.model]
-        today = self._start_of_today()
-        upcoming = (
-            Q(**{f'{lookup}event__starts_at__gte': today}) | Q(**{f'{lookup}event__ends_at__gte': today})
-        ) & ~Q(**{f'{lookup}event__state__in': [Event.STATE_CANCELLED, Event.STATE_ARCHIVED]})
+        upcoming = self._is_upcoming(f'{lookup}event__')
         if lookup:
             upcoming &= Q(ride__deleted=False)
         return records.annotate(
@@ -131,13 +125,15 @@ class SharedRecordService:
         )
 
     @staticmethod
-    def _start_of_today() -> datetime:
-        return timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    def _is_upcoming(lookup: str) -> Q:
+        today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+        has_time_left = Q(**{f'{lookup}starts_at__gte': today}) | Q(**{f'{lookup}ends_at__gte': today})
+        return has_time_left & ~Q(**{f'{lookup}state__in': [Event.STATE_CANCELLED, Event.STATE_ARCHIVED]})
 
     @staticmethod
     def _hold_speed_ranges(record: Model) -> None:
         if isinstance(record, SpeedRange):
-            list(SpeedRange.objects.select_for_update().order_by('pk'))
+            list(SpeedRange.objects.select_for_update(no_key=True).order_by('pk'))
 
     @staticmethod
     def _lock(record: Model) -> Model:
