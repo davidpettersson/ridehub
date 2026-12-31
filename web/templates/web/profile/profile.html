@@ -126,7 +126,7 @@
                                                 {{ registration.event.starts_at|date:"M j, Y" }} at {{ registration.event.starts_at|date:"g:i A" }}
                                             </div>
                                         </div>
-                                        {% if registration.event.has_rides %}
+                                        {% if registration.ride or registration.event.has_rides %}
                                         <div class="row mb-1">
                                             <div class="col-4 fw-medium">Ride:</div>
                                             <div class="col-8 text-muted">{{ registration.ride|default:"Not specified" }}</div>
@@ -285,7 +285,7 @@
                                                 {{ registration.event.starts_at|date:"M j, Y" }}
                                             </div>
                                         </div>
-                                        {% if registration.event.has_rides %}
+                                        {% if registration.ride or registration.event.has_rides %}
                                         <div class="row mb-1">
                                             <div class="col-4 fw-medium">Ride:</div>
                                             <div class="col-8 text-muted">{{ registration.ride|default:"Not specified" }}</div>

@@ -8,7 +8,7 @@ from enum import Enum
 from django.contrib.auth.models import User
 from django.core.signing import TimestampSigner, BadSignature, SignatureExpired
 from django.db import models, transaction
-from django.db.models import QuerySet, Subquery, OuterRef, Count
+from django.db.models import Q, QuerySet, Subquery, OuterRef, Count
 from django.utils import timezone
 
 from audit.services import AuditService
@@ -111,6 +111,9 @@ class RegistrationService:
         if event.has_rides:
             registration.ride = registration_detail.ride
             registration.speed_range_preference = registration_detail.speed_range_preference
+        else:
+            registration.ride = None
+            registration.speed_range_preference = None
 
         if event.ride_leaders_wanted:
             registration.ride_leader_preference = registration_detail.ride_leader_preference
@@ -495,8 +498,9 @@ class RegistrationService:
             'times_as_ride_leader': times_as_ride_leader,
         }
 
-    def get_rides_for_event(self, event: Event) -> QuerySet[Ride]:
-        return Ride.objects.filter(event=event)
+    def get_rides_for_event(self, event: Event, registration: Registration | None = None) -> QuerySet[Ride]:
+        kept_ride_id = registration.ride_id if registration else None
+        return event.ride_set.filter(Q(deleted=False) | Q(pk=kept_ride_id))
 
     def get_speed_ranges_for_ride(self, ride: Ride | None) -> QuerySet[SpeedRange]:
         if ride is None:

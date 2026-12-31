@@ -77,7 +77,7 @@ class AgentEventService:
         return self._detail(event)
 
     def _fetch_event(self, event_id: int) -> Event | None:
-        rides = Ride.objects.select_related('route').prefetch_related('speed_ranges').annotate(
+        rides = Ride.objects.active().select_related('route').prefetch_related('speed_ranges').annotate(
             confirmed_registration_count=Count(
                 'registration',
                 filter=Q(registration__state=Registration.STATE_CONFIRMED),

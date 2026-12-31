@@ -279,6 +279,7 @@ def registration_edit(request: HttpRequest, registration_id: int) -> HttpRespons
     form = RegistrationEditForm(
         request.POST or None,
         event=event,
+        registration=registration,
         initial=_get_edit_initial(registration),
     )
 
