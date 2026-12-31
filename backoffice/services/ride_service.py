@@ -3,39 +3,44 @@ from django.db import transaction
 from django.db.models import Max, QuerySet
 
 from audit.services import AuditService
-from backoffice.models import Event, Registration, Ride, SpeedRange
+from backoffice.models import Event, Registration, RegistrationSnapshot, Ride, SpeedRange
 
 
 class RideService:
     def __init__(self):
         self.audit_service = AuditService()
 
-    def save_ride(self, ride: Ride, speed_ranges, actor: User) -> Ride:
-        speed_ranges = list(speed_ranges)
-        if not speed_ranges:
-            raise ValueError('A ride needs at least one speed range.')
-
+    def create_ride(self, ride: Ride, speed_ranges, actor: User) -> Ride:
         with transaction.atomic():
-            is_new = ride.pk is None
-            if is_new:
-                self._lock_event(ride)
-                ride.ordering = self._next_position(ride.event)
-            else:
-                ride.ordering = self._lock(ride, deleted=False).ordering
-                if self.fetch_speed_ranges_in_use(ride).exclude(pk__in=[item.pk for item in speed_ranges]).exists():
-                    raise ValueError('A speed range that riders chose cannot be taken away.')
+            self._lock_event(ride)
+            ride.ordering = self._next_position(ride.event)
             ride.full_clean()
             ride.save()
-            ride.speed_ranges.set(speed_ranges)
-            self._log(actor, 'created' if is_new else 'updated', ride)
+            self._set_speed_ranges(ride, speed_ranges)
+            self._log(actor, 'created', ride)
 
         return ride
+
+    def update_ride(self, ride: Ride, changes: dict, actor: User) -> None:
+        if not changes:
+            return
+
+        with transaction.atomic():
+            current = self._lock(ride, deleted=False)
+            for name, value in changes.items():
+                if name == 'speed_ranges':
+                    self._set_speed_ranges(current, value)
+                else:
+                    setattr(current, name, value)
+            current.full_clean()
+            current.save()
+            self._log(actor, 'updated', current)
 
     def remove_ride(self, ride: Ride, actor: User) -> None:
         with transaction.atomic():
             self._lock(ride, deleted=False)
             self._log(actor, 'deleted', ride)
-            if ride.registration_set.exists():
+            if self._was_ever_chosen(ride):
                 ride.deleted = True
                 ride.save(update_fields=['deleted'])
             else:
@@ -59,6 +64,21 @@ class RideService:
             for index, item in enumerate(rides):
                 item.ordering = index
             Ride.objects.bulk_update(rides, ['ordering'])
+
+    def is_last_ride(self, ride: Ride) -> bool:
+        return not ride.event.active_rides.exclude(pk=ride.pk).exists()
+
+    def _set_speed_ranges(self, ride: Ride, speed_ranges) -> None:
+        kept = {speed_range.pk for speed_range in speed_ranges}
+        if not kept:
+            raise ValueError('A ride needs at least one speed range.')
+        if self.fetch_speed_ranges_in_use(ride).exclude(pk__in=kept).exists():
+            raise ValueError('A speed range that riders chose cannot be taken away.')
+        ride.speed_ranges.set(speed_ranges)
+
+    @staticmethod
+    def _was_ever_chosen(ride: Ride) -> bool:
+        return ride.registration_set.exists() or RegistrationSnapshot.objects.filter(ride=ride).exists()
 
     def count_registrations(self, ride: Ride) -> int:
         return ride.registration_set.exclude(state=Registration.STATE_WITHDRAWN).count()

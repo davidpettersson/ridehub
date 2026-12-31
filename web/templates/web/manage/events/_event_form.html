@@ -1,6 +1,7 @@
 {% load dict_filters %}
 <form method="post" novalidate>
     {% csrf_token %}
+    {% if form.instance.pk %}<input type="hidden" name="shown_values" value="{{ form.shown_values }}">{% endif %}
     {% if form.errors %}
     <div class="alert alert-danger" role="alert">
         The event isn't saved yet. Please check the fields marked below.

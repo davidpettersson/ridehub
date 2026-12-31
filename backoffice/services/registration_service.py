@@ -53,10 +53,19 @@ def mask_name_with_dots(registration: 'Registration') -> tuple[str, str]:
 NAME_MASKING_STRATEGY = mask_name_with_dots
 
 
+class EventClosedError(Exception):
+    pass
+
+
+class EventChangedError(Exception):
+    pass
+
+
 class RegistrationResult(Enum):
     CONFIRMED = 'confirmed'
     VERIFICATION_REQUIRED = 'verification_required'
     DUPLICATE = 'duplicate'
+    UNAVAILABLE = 'unavailable'
 
 
 @dataclass
@@ -149,12 +158,18 @@ class RegistrationService:
             'registration': registration,
         }
 
-        self.email_service.send_email(
-            template_name='confirmation',
-            context=context,
-            subject=f"Confirmed for {registration.event.name}",
-            recipient_list=[registration.email],
-        )
+        try:
+            self.email_service.send_email(
+                template_name='confirmation',
+                context=context,
+                subject=f"Confirmed for {registration.event.name}",
+                recipient_list=[registration.email],
+            )
+        except Exception as error:
+            logger.error(
+                "Could not send the confirmation email for registration %d (%s)",
+                registration.id, type(error).__name__,
+            )
 
     def _should_skip_verification(self, user: User, acting_user: User | None) -> bool:
         if acting_user is not None and acting_user.is_authenticated and acting_user.pk == user.pk:
@@ -207,6 +222,9 @@ class RegistrationService:
                 )
                 return None, 'not_found'
 
+            if registration.event.state != Event.STATE_LIVE:
+                return self._refuse_verification(registration)
+
             logger.info(
                 "Expired verification link followed for registration %d (event %s, id=%d); resending",
                 registration.id, registration.event.name, registration.event_id,
@@ -217,26 +235,32 @@ class RegistrationService:
             logger.warning("Verification link rejected as invalid")
             return None, 'invalid'
 
-        try:
-            registration = Registration.objects.exclude(
-                event__state=Event.STATE_ARCHIVED,
-            ).select_related('user', 'user__profile').get(
-                id=int(registration_id),
-                state=Registration.STATE_UNVERIFIED,
-            )
-        except Registration.DoesNotExist:
-            logger.warning(
-                "Verification link for registration %s matched no unverified registration",
-                registration_id,
-            )
-            return None, 'not_found'
+        with transaction.atomic():
+            Event.objects.select_for_update().filter(registration=int(registration_id)).first()
 
-        registration.confirm()
-        registration.save()
+            try:
+                registration = Registration.objects.exclude(
+                    event__state=Event.STATE_ARCHIVED,
+                ).select_related('event', 'user', 'user__profile').get(
+                    id=int(registration_id),
+                    state=Registration.STATE_UNVERIFIED,
+                )
+            except Registration.DoesNotExist:
+                logger.warning(
+                    "Verification link for registration %s matched no unverified registration",
+                    registration_id,
+                )
+                return None, 'not_found'
 
-        user = registration.user
-        user.profile.email_verified = True
-        user.profile.save()
+            if registration.event.state != Event.STATE_LIVE:
+                return self._refuse_verification(registration)
+
+            registration.confirm()
+            registration.save()
+
+            user = registration.user
+            user.profile.email_verified = True
+            user.profile.save()
 
         self._send_confirmation_email(registration)
 
@@ -246,6 +270,14 @@ class RegistrationService:
         )
 
         return registration, None
+
+    @staticmethod
+    def _refuse_verification(registration: Registration) -> tuple[None, str]:
+        logger.info(
+            "Verification link for registration %d ignored because event %d is %s",
+            registration.id, registration.event_id, registration.event.state,
+        )
+        return None, 'cancelled' if registration.event.cancelled else 'unavailable'
 
     def email_matches_account(self, registration: Registration) -> bool:
         return lower_email(registration.email) == lower_email(registration.user.email)
@@ -271,7 +303,6 @@ class RegistrationService:
         registration.full_clean(exclude=['state'])
         registration.confirm()
         registration.save()
-        self._send_confirmation_email(registration)
         return registration
 
     def register(self, user_detail: UserDetail, registration_detail: RegistrationDetail, event: Event,
@@ -284,11 +315,36 @@ class RegistrationService:
         )
         user = self.user_service.find_by_email_or_create(user_detail, update_existing=update_existing)
 
+        with transaction.atomic():
+            current = Event.objects.select_for_update().get(pk=event.pk)
+            if current.state == Event.STATE_LIVE:
+                self._refuse_changed_requirements(event, current)
+            result, registration = self._save_registration(
+                current, user, user_detail, registration_detail, request_detail, acting_user)
+
+        if result == RegistrationResult.CONFIRMED:
+            self._send_confirmation_email(registration)
+        elif registration is not None:
+            self._send_verification_email(registration)
+
+        return result
+
+    def _refuse_changed_requirements(self, event: Event, current: Event) -> None:
+        if self.get_event_requirements(current) != self.get_event_requirements(event):
+            raise EventChangedError(f'Event {event.id} asks for different details now.')
+
+    def _save_registration(self, event: Event, user: User, user_detail: UserDetail,
+                           registration_detail: RegistrationDetail, request_detail: RequestDetail | None,
+                           acting_user: User | None) -> tuple[RegistrationResult, Registration | None]:
+        if event.state != Event.STATE_LIVE:
+            logger.info("Registration for event %d refused because it is %s", event.id, event.state)
+            return RegistrationResult.UNAVAILABLE, None
+
         if self.has_completed_registration(user, event):
             logger.info(
                 f"User {user.id} attempted to register for event {event.name} (id={event.id}) but already has a completed registration"
             )
-            return RegistrationResult.DUPLICATE
+            return RegistrationResult.DUPLICATE, None
 
         pending = self.find_pending_verification(user, event)
 
@@ -298,30 +354,27 @@ class RegistrationService:
                     f"User {user.id} signed in and confirmed pending registration {pending.id} for event {event.name} (id={event.id})"
                 )
                 self._adopt_pending_registration(pending, user_detail, registration_detail, request_detail)
-                return RegistrationResult.CONFIRMED
+                return RegistrationResult.CONFIRMED, pending
 
             logger.info(
                 f"User {user.id} resubmitted while registration {pending.id} for event {event.name} (id={event.id}) awaits verification; resending"
             )
-            self._send_verification_email(pending)
-            return RegistrationResult.DUPLICATE
+            return RegistrationResult.DUPLICATE, pending
 
         registration = self._create_registration(event, user, user_detail, registration_detail, request_detail)
 
         if self._should_skip_verification(user, acting_user):
-            self._send_confirmation_email(registration)
             registration.confirm()
             registration.save()
-            return RegistrationResult.CONFIRMED
+            return RegistrationResult.CONFIRMED, registration
 
         registration.hold_for_verification()
         registration.save()
-        self._send_verification_email(registration)
         logger.info(
-            "Registration %d held for verification (event %s, id=%d); verification email sent",
+            "Registration %d held for verification (event %s, id=%d)",
             registration.id, event.name, event.id,
         )
-        return RegistrationResult.VERIFICATION_REQUIRED
+        return RegistrationResult.VERIFICATION_REQUIRED, registration
 
     def _name_visible_to_viewer(self, registration: Registration, viewer_is_authenticated: bool,
                                 viewer_is_privileged: bool) -> bool:
@@ -525,21 +578,28 @@ class RegistrationService:
                        event: Event, staff_user) -> Registration | None:
         user = self.user_service.find_by_email_or_create(user_detail, update_existing=True)
 
-        existing = Registration.objects.filter(
-            user=user, event=event,
-            state__in=[Registration.STATE_SUBMITTED, Registration.STATE_CONFIRMED, Registration.STATE_UNVERIFIED]
-        )
+        with transaction.atomic():
+            current = Event.objects.select_for_update().get(pk=event.pk)
+            if current.cancelled or current.archived:
+                raise EventClosedError('Riders cannot be added to a cancelled or archived event.')
+            self._refuse_changed_requirements(event, current)
+            event = current
 
-        if existing.exists():
-            logger.info(
-                "Staff user %d attempted to register user %d for event %s (id=%d) but active registration exists",
-                staff_user.id, user.id, event.name, event.id,
+            existing = Registration.objects.filter(
+                user=user, event=event,
+                state__in=[Registration.STATE_SUBMITTED, Registration.STATE_CONFIRMED, Registration.STATE_UNVERIFIED]
             )
-            return None
 
-        registration = self._create_registration(event, user, user_detail, registration_detail)
-        registration.confirm()
-        registration.save()
+            if existing.exists():
+                logger.info(
+                    "Staff user %d attempted to register user %d for event %s (id=%d) but active registration exists",
+                    staff_user.id, user.id, event.name, event.id,
+                )
+                return None
+
+            registration = self._create_registration(event, user, user_detail, registration_detail)
+            registration.confirm()
+            registration.save()
 
         logger.info(
             "Staff user %d registered user %d for event %s (id=%d)",

@@ -23,6 +23,7 @@ SHOW_ALL = 'all'
 @dataclass(frozen=True)
 class RecordUsage:
     upcoming_events: int = 0
+    events: int = 0
     riders: int = 0
 
 
@@ -32,6 +33,7 @@ class SharedRecordService:
 
     def create(self, record: Model, actor: User) -> Model:
         with transaction.atomic():
+            self._hold_speed_ranges(record)
             record.full_clean()
             record.save()
             self._log(actor, 'created', record)
@@ -42,6 +44,7 @@ class SharedRecordService:
             return
 
         with transaction.atomic():
+            self._hold_speed_ranges(record)
             current = self._lock(record)
             for name, value in changes.items():
                 setattr(current, name, value)
@@ -88,8 +91,10 @@ class SharedRecordService:
                 event__starts_at__gte=self._start_of_today(),
             ).exclude(event__state__in=[Event.STATE_CANCELLED, Event.STATE_ARCHIVED]).count()
 
+        counted = self._with_upcoming_events(type(record).objects.filter(pk=record.pk)).get()
         return RecordUsage(
-            upcoming_events=self._with_upcoming_events(type(record).objects.filter(pk=record.pk)).get().upcoming_events,
+            upcoming_events=counted.upcoming_events,
+            events=counted.all_events,
             riders=riders,
         )
 
@@ -114,15 +119,25 @@ class SharedRecordService:
 
     def _with_upcoming_events(self, records: QuerySet) -> QuerySet:
         lookup = EVENT_LOOKUPS[records.model]
-        upcoming = Q(**{f'{lookup}event__starts_at__gte': self._start_of_today()}) & ~Q(
-            **{f'{lookup}event__state__in': [Event.STATE_CANCELLED, Event.STATE_ARCHIVED]})
+        today = self._start_of_today()
+        upcoming = (
+            Q(**{f'{lookup}event__starts_at__gte': today}) | Q(**{f'{lookup}event__ends_at__gte': today})
+        ) & ~Q(**{f'{lookup}event__state__in': [Event.STATE_CANCELLED, Event.STATE_ARCHIVED]})
         if lookup:
             upcoming &= Q(ride__deleted=False)
-        return records.annotate(upcoming_events=Count(f'{lookup}event', filter=upcoming, distinct=True))
+        return records.annotate(
+            upcoming_events=Count(f'{lookup}event', filter=upcoming, distinct=True),
+            all_events=Count(f'{lookup}event', distinct=True),
+        )
 
     @staticmethod
     def _start_of_today() -> datetime:
         return timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+
+    @staticmethod
+    def _hold_speed_ranges(record: Model) -> None:
+        if isinstance(record, SpeedRange):
+            list(SpeedRange.objects.select_for_update().order_by('pk'))
 
     @staticmethod
     def _lock(record: Model) -> Model:

@@ -49,6 +49,17 @@ class SharedRecordServiceTests(TestCase):
                 # Act & Assert
                 self.assertEqual(self.service.fetch_usage(record).upcoming_events, 1)
 
+    def test_events_under_way_count_as_upcoming(self):
+        # Arrange
+        self._create_ride(days=-3, ends_at=self.now + timedelta(days=2))
+        self._create_ride(days=-3)
+
+        # Act
+        usage = self.service.fetch_usage(self.route)
+
+        # Assert
+        self.assertEqual((usage.upcoming_events, usage.events), (1, 2))
+
     def test_removed_rides_do_not_use_routes_and_speed_ranges(self):
         # Arrange
         self._create_ride()

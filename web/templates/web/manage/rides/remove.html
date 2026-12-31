@@ -5,10 +5,10 @@
 {% if registration_count %}
 <div class="alert alert-warning">
     <strong>{{ registration_count }} rider{{ registration_count|pluralize }} chose this ride.</strong>
-    They stay registered for the event with this ride, and they won't be told. Move them to another ride first, or tell them yourself.
+    They stay registered for the event with this ride, and they won't be told. You can move them to another ride first, or tell them yourself.
 </div>
 {% endif %}
-<p>Riders will no longer see or choose this ride.</p>
+<p>Riders will no longer see or choose this ride.{% if is_last_ride %} It's the only ride of this event, so riders will then register without choosing one.{% endif %}</p>
 {% endblock %}
 {% block action_form %}
 <form method="post" class="d-flex flex-wrap gap-2">

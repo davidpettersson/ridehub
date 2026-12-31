@@ -1,5 +1,11 @@
+import re
+from datetime import UTC
+
 from django import forms
 from django.db.models import Q
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+from django.utils.html import strip_tags
 from django_prose_editor.widgets import ProseEditorWidget
 
 from backoffice.forms import EventRescheduleForm, validate_duplicate_date
@@ -8,6 +14,10 @@ from backoffice.services.event_management_service import PERIOD_PAST, PERIOD_UPC
 from backoffice.services.event_service import FIELDS_LOCKED_BY_REGISTRATIONS
 from backoffice.services.ride_service import RideService
 from backoffice.services.shared_record_service import SHOW_ALL, SHOW_ARCHIVED, SHOW_CURRENT
+from web.edit_conflicts import EditConflictMixin
+
+ROUTE_URL = re.compile(r'https://ridewithgps\.com/routes/\d+')
+ANNOUNCEMENT_LENGTH = 5000
 
 
 class EventListFilterForm(forms.Form):
@@ -111,8 +121,21 @@ class RescheduleEventForm(BootstrapFormMixin, EventRescheduleForm):
     pass
 
 
-def _local_datetime_field(label: str, **options) -> forms.DateTimeField:
-    return forms.DateTimeField(
+class LocalDateTimeField(forms.DateTimeField):
+    def to_python(self, value):
+        try:
+            return super().to_python(value)
+        except forms.ValidationError as error:
+            if error.code != 'ambiguous_timezone':
+                raise
+        moment = parse_datetime(value).replace(tzinfo=timezone.get_current_timezone())
+        if timezone.localtime(moment.astimezone(UTC)).replace(tzinfo=None) != moment.replace(tzinfo=None):
+            raise forms.ValidationError('This time is skipped that night, because the clocks go forward.')
+        return moment
+
+
+def _local_datetime_field(label: str, **options) -> LocalDateTimeField:
+    return LocalDateTimeField(
         label=label,
         widget=forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'),
         input_formats=['%Y-%m-%dT%H:%M', '%Y-%m-%dT%H:%M:%S'],
@@ -120,13 +143,11 @@ def _local_datetime_field(label: str, **options) -> forms.DateTimeField:
     )
 
 
-class ChangesMixin:
-    @property
-    def changes(self) -> dict:
-        return {name: self.cleaned_data[name] for name in self.changed_data}
-
-
-class EventForm(ChangesMixin, BootstrapFormMixin, forms.ModelForm):
+class EventForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
+    LOCKED_MESSAGE = (
+        'Riders registered while you were editing, so nothing was saved and this is locked now. '
+        'Save again to keep your other changes, or reschedule the event.'
+    )
     SECTIONS = (
         ('What', ('program', 'name', 'description')),
         ('When', ('starts_at', 'ends_at', 'all_day')),
@@ -185,11 +206,19 @@ class EventForm(ChangesMixin, BootstrapFormMixin, forms.ModelForm):
 
     def __init__(self, *args, has_registrations: bool = False, **kwargs):
         super().__init__(*args, **kwargs)
+        self.has_registrations = has_registrations
         self.fields['program'].queryset = Program.objects.filter(
             Q(archived=False) | Q(pk=self.instance.program_id))
         if has_registrations:
-            for name in FIELDS_LOCKED_BY_REGISTRATIONS:
-                self.fields[name].disabled = True
+            self.lock_fields(FIELDS_LOCKED_BY_REGISTRATIONS)
+
+    def clean_external_registration_url(self):
+        url = self.cleaned_data['external_registration_url']
+        if url and self.has_registrations and not self.initial.get('external_registration_url'):
+            raise forms.ValidationError(
+                'Riders have already registered here, so registration can\'t move to another website. '
+                'To stop new registrations, clear “Take registrations”.')
+        return url
 
     @property
     def quick_choices(self) -> dict:
@@ -208,7 +237,7 @@ class EventForm(ChangesMixin, BootstrapFormMixin, forms.ModelForm):
         return [(title, [self[name] for name in names]) for title, names in self.SECTIONS]
 
 
-class RideForm(BootstrapFormMixin, forms.ModelForm):
+class RideForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
     speed_ranges = forms.ModelMultipleChoiceField(
         label='Speed ranges',
         queryset=SpeedRange.objects.all(),
@@ -265,15 +294,26 @@ class RouteFilterForm(forms.Form):
         return bool(filters['query']) or filters['show'] != SHOW_CURRENT
 
 
-class RouteForm(ChangesMixin, BootstrapFormMixin, forms.ModelForm):
+class RouteForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = Route
         fields = ('name', 'url', 'distance', 'elevation_gain')
         labels = {'url': 'Ride with GPS link', 'distance': 'Distance in km', 'elevation_gain': 'Elevation gain in m'}
-        help_texts = {'name': '', 'url': '', 'distance': '', 'elevation_gain': ''}
+        help_texts = {
+            'name': '',
+            'url': 'For example, https://ridewithgps.com/routes/12345.',
+            'distance': '',
+            'elevation_gain': '',
+        }
+
+    def clean_url(self):
+        url = self.cleaned_data['url']
+        if url and url != self.initial.get('url') and not ROUTE_URL.fullmatch(url):
+            raise forms.ValidationError('Enter a link such as https://ridewithgps.com/routes/12345.')
+        return url
 
 
-class AnnouncementForm(ChangesMixin, BootstrapFormMixin, forms.ModelForm):
+class AnnouncementForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
     begin_at = _local_datetime_field('Show from')
     end_at = _local_datetime_field('Show until')
 
@@ -288,8 +328,16 @@ class AnnouncementForm(ChangesMixin, BootstrapFormMixin, forms.ModelForm):
             'audience': '',
         }
 
+    def clean_text(self):
+        text = Announcement._meta.get_field('text').clean(self.cleaned_data['text'], self.instance)
+        if not strip_tags(text).replace('&nbsp;', ' ').strip():
+            raise forms.ValidationError('Write what people should know.')
+        if len(text) > ANNOUNCEMENT_LENGTH:
+            raise forms.ValidationError('This is too long for an announcement. Please shorten it.')
+        return text
 
-class ProgramForm(ChangesMixin, BootstrapFormMixin, forms.ModelForm):
+
+class ProgramForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = Program
         fields = ('name', 'article', 'emoji', 'color', 'description')
@@ -303,8 +351,14 @@ class ProgramForm(ChangesMixin, BootstrapFormMixin, forms.ModelForm):
         }
         widgets = {'color': forms.TextInput()}
 
+    def clean_color(self):
+        color = self.cleaned_data['color']
+        if color and not re.fullmatch('#[0-9a-fA-F]{6}', color):
+            raise forms.ValidationError('Enter a color with six digits, such as #0077b6.')
+        return color
 
-class SpeedRangeForm(ChangesMixin, BootstrapFormMixin, forms.ModelForm):
+
+class SpeedRangeForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = SpeedRange
         fields = ('lower_limit', 'upper_limit')

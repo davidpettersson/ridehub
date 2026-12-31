@@ -18,16 +18,20 @@
             Changes here show up in <strong>{{ usage.upcoming_events }} upcoming event{{ usage.upcoming_events|pluralize }}</strong>, and in past events too.
             {% if usage.riders %}{{ usage.riders }} registered rider{{ usage.riders|pluralize }} chose it and won't be told.{% endif %}
         </div>
+        {% elif usage.events %}
+        <div class="alert alert-info">Only past events use this. Changes here show up in them too.</div>
         {% endif %}
-        {% if record.last_imported_at %}
-        <div class="alert alert-info">This route is imported from Ride with GPS, and an import can replace what you change here.</div>
+        {% if record.deleted %}
+        <div class="alert alert-warning">This route is gone from Ride with GPS, so new rides can't use it.</div>
+        {% elif record.last_imported_at %}
+        <div class="alert alert-info">This route is imported from Ride with GPS, and an import can replace what you change here. If you change its link, the next import adds it again as a new route.</div>
         {% endif %}
 
         {% url list_url as back_url %}
         {% include 'web/manage/_form.html' with submit_label='Save' back_label="Don't save" cancel_url=back_url %}
 
         {% if section == 'programs' or section == 'routes' %}
-        {% if record %}
+        {% if record and not record.deleted %}
         <form method="post" action="{% url archive_url record.id %}" class="mt-4">
             {% csrf_token %}
             {% if record.archived %}
