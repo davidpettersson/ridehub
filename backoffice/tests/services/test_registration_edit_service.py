@@ -1,6 +1,5 @@
 from django.contrib.auth.models import User
 from django.core import mail
-from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.utils import timezone
 
@@ -8,7 +7,7 @@ from audit.models import AuditEvent
 from backoffice.models import (
     Event, Program, Registration, RegistrationSnapshot, Ride, Route, SpeedRange,
 )
-from backoffice.services.registration_service import RegistrationDetail, RegistrationService
+from backoffice.services.registration_service import EventChangedError, RegistrationDetail, RegistrationService
 
 
 class BaseRegistrationEditTestCase(TestCase):
@@ -255,7 +254,7 @@ class EditRegistrationTests(BaseRegistrationEditTestCase):
 
     def test_edit_rejects_invalid_speed_range(self):
         # Act & Assert
-        with self.assertRaises(ValidationError):
+        with self.assertRaises(EventChangedError):
             self.service.edit_registration(
                 self.registration, self.user,
                 self._detail(ride=self.other_ride, speed_range_preference=self.faster_speed_range),
@@ -263,7 +262,7 @@ class EditRegistrationTests(BaseRegistrationEditTestCase):
 
     def test_edit_rolls_back_when_invalid(self):
         # Act
-        with self.assertRaises(ValidationError):
+        with self.assertRaises(EventChangedError):
             self.service.edit_registration(
                 self.registration, self.user,
                 self._detail(ride=self.other_ride, speed_range_preference=self.faster_speed_range),
@@ -273,6 +272,100 @@ class EditRegistrationTests(BaseRegistrationEditTestCase):
         self.registration = self._reload()
         self.assertEqual(self.ride, self.registration.ride)
         self.assertEqual(0, RegistrationSnapshot.objects.count())
+
+    def test_edit_keeps_what_someone_else_changed(self):
+        # Arrange
+        outdated = self._reload()
+        Registration.objects.update(phone='+16135550177', first_name='Renamed')
+
+        # Act
+        self.service.edit_registration(outdated, self.user, self._detail(emergency_contact_name='New Contact'))
+
+        # Assert
+        saved = self._reload()
+        self.assertEqual((saved.phone, saved.first_name, saved.emergency_contact_name),
+                         ('+16135550177', 'Renamed', 'New Contact'))
+
+    def test_edit_does_not_bring_back_a_withdrawn_registration(self):
+        # Arrange
+        outdated = self._reload()
+        self.service.staff_withdraw(self._reload(), self.staff_user)
+
+        # Act & Assert
+        with self.assertRaises(ValueError):
+            self.service.edit_registration(outdated, self.user, self._detail(emergency_contact_name='New Contact'))
+        self.assertEqual(self._reload().state, Registration.STATE_WITHDRAWN)
+
+    def test_staff_edit_keeps_a_registration_withdrawn(self):
+        # Arrange
+        outdated = self._reload()
+        self.service.withdraw_registration(self._reload(), self.user)
+
+        # Act
+        self.service.staff_update_registration(outdated, self.staff_user, phone='+16135550177')
+
+        # Assert
+        saved = self._reload()
+        self.assertEqual((saved.state, saved.phone), (Registration.STATE_WITHDRAWN, '+16135550177'))
+
+    def test_withdrawing_twice_sends_one_email(self):
+        for name, withdraw, actor in (
+                ('rider', self.service.withdraw_registration, self.user),
+                ('staff', self.service.staff_withdraw, self.staff_user)):
+            with self.subTest(name=name):
+                # Arrange
+                mail.outbox.clear()
+                registration = self._create_confirmed_registration()
+                copies = [Registration.objects.get(pk=registration.pk) for _ in range(2)]
+
+                # Act
+                withdraw(copies[0], actor)
+                with self.assertRaises(ValueError):
+                    withdraw(copies[1], actor)
+
+                # Assert
+                self.assertEqual(len(mail.outbox), 1)
+
+    def test_edits_are_refused_when_the_event_asks_something_else(self):
+        for changes in ({'requires_emergency_contact': False}, {'ask_first_time_attendee': True}):
+            with self.subTest(changes=changes):
+                # Arrange
+                outdated = Registration.objects.select_related('event').get(pk=self.registration.pk)
+                Event.objects.update(**changes)
+
+                # Act & Assert
+                with self.assertRaises(EventChangedError):
+                    self.service.edit_registration(outdated, self.user, self._detail())
+                with self.assertRaises(EventChangedError):
+                    self.service.staff_update_registration(outdated, self.staff_user, phone='+16135550177')
+                Event.objects.update(requires_emergency_contact=True, ask_first_time_attendee=False)
+
+    def test_removed_choices_are_refused_unless_already_chosen(self):
+        # Arrange
+        Ride.objects.update(deleted=True)
+
+        # Act & Assert
+        Ride.objects.create(event=self.event, route=self.route, ordering=3)
+        with self.assertRaises(EventChangedError):
+            self.service.edit_registration(self._reload(), self.user, self._detail(ride=self.other_ride))
+        with self.assertRaises(EventChangedError):
+            self.service.staff_update_registration(self._reload(), self.staff_user, ride=self.other_ride)
+        changed = self.service.edit_registration(
+            self._reload(), self.user, self._detail(emergency_contact_name='New Contact'))
+        self.assertEqual(changed, ['emergency_contact_name'])
+
+    def test_missing_membership_answer_is_recorded_once(self):
+        # Arrange
+        Event.objects.update(ask_prospective_member=True)
+        prospective, member = Registration.ProspectiveMember.YES, Registration.ProspectiveMember.NO
+
+        # Act
+        first = self.service.edit_registration(self._reload(), self.user, self._detail(prospective_member=prospective))
+        second = self.service.edit_registration(self._reload(), self.user, self._detail(prospective_member=member))
+
+        # Assert
+        self.assertEqual((first, second), (['prospective_member'], []))
+        self.assertEqual(self._reload().prospective_member, prospective)
 
 
 class RegistrationEditabilityTests(BaseRegistrationEditTestCase):

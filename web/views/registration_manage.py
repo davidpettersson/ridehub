@@ -1,3 +1,4 @@
+import logging
 from functools import wraps
 
 from django.contrib.auth.decorators import login_required
@@ -18,6 +19,8 @@ from backoffice.services.user_service import UserDetail
 from web.filters import RegistrationFilter
 from web.forms import EVENT_CHANGED_MESSAGE, StaffRegistrationForm, bool_to_yes_no
 from web.tables import RegistrationTable
+
+logger = logging.getLogger(__name__)
 
 
 def _registration_management(view):
@@ -150,6 +153,7 @@ def staff_registration_edit(request: HttpRequest, event_id: int, registration_id
         return redirect('event_detail', event_id=event.id)
 
     registration = get_object_or_404(Registration, id=registration_id, event=event)
+    registration.event = event
 
     if request.method == 'POST':
         form = StaffRegistrationForm(request.POST, event=event, registration=registration)
@@ -179,8 +183,14 @@ def staff_registration_edit(request: HttpRequest, event_id: int, registration_id
             if 'emergency_contact_phone' in data:
                 fields['emergency_contact_phone'] = data['emergency_contact_phone']
 
-            service.staff_update_registration(registration, request.user, **fields)
-            return redirect('event_registrations_manage', event_id=event.id)
+            try:
+                service.staff_update_registration(registration, request.user, **fields)
+                return redirect('event_registrations_manage', event_id=event.id)
+            except EventChangedError:
+                event = get_object_or_404(Event.objects.not_archived(), id=event_id)
+                registration = get_object_or_404(Registration, id=registration_id, event=event)
+                form = StaffRegistrationForm(request.POST, event=event, registration=registration)
+                form.add_error(None, EVENT_CHANGED_MESSAGE)
     else:
         initial = {
             'first_name': registration.first_name,
@@ -223,6 +233,9 @@ def staff_registration_withdraw(request: HttpRequest, event_id: int, registratio
     registration = get_object_or_404(Registration, id=registration_id, event=event)
 
     service = RegistrationService()
-    service.staff_withdraw(registration, request.user)
+    try:
+        service.staff_withdraw(registration, request.user)
+    except ValueError:
+        logger.info("Registration %d was already withdrawn", registration.id)
 
     return redirect('event_registrations_manage', event_id=event.id)
