@@ -107,7 +107,7 @@ and password guessing. The limits live in `backoffice/services/rate_limit_servic
 | Action | Per network address | Per email address |
 | --- | --- | --- |
 | Request a login link | 20 per 15 minutes | 5 per 15 minutes |
-| Register for an event while signed out | 30 per hour | 10 per hour |
+| Register for an event while signed out | 100 per hour | 10 per hour |
 | Password sign-in at `/admin/login/` | 10 per 15 minutes | Not limited |
 
 - Only valid form submissions count for login links and registrations, so typing mistakes don't use up attempts

@@ -138,7 +138,7 @@ class RegistrationRateLimitTests(BaseRateLimitTestCase):
 
     def test_address_is_limited_and_creates_no_account(self):
         # Arrange
-        for number in range(30):
+        for number in range(100):
             self._register(self.events[0], email=f'rider{number}@example.com')
 
         # Act
