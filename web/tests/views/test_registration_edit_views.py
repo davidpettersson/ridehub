@@ -1,5 +1,6 @@
 from django.contrib.auth.models import User
 from django.core import mail
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -429,3 +430,99 @@ class RegistrationEditEntryPointTests(BaseRegistrationEditViewTestCase):
         # Assert
         self.assertEqual(200, response.status_code)
         self.assertIsNone(response.context['user_registration'])
+
+
+class ChangedAccountEmailTests(BaseRegistrationEditViewTestCase):
+    def setUp(self):
+        super().setUp()
+        Registration.objects.filter(pk=self.registration.pk).update(authenticated=True)
+        User.objects.filter(pk=self.user.pk).update(email='new@example.com')
+        self.staff = User.objects.create_superuser('staff@example.com', 'staff@example.com')
+        self.staff_url = reverse('staff_registration_edit', args=[self.event.id, self.registration.id])
+
+    def _staff_data(self, email):
+        return {
+            'first_name': 'Rider', 'last_name': 'Changed', 'email': email, 'phone': '+16135550100',
+            'ride': self.ride.id, 'speed_range_preference': self.speed_range.id,
+            'emergency_contact_name': 'Original Contact', 'emergency_contact_phone': '+16135550111',
+        }
+
+    def test_rider_can_edit_a_registration_with_the_old_email(self):
+        # Arrange
+        self.client.force_login(self.user)
+
+        # Act
+        response = self.client.post(self.url, self._post_data(ride=self.other_ride.id))
+
+        # Assert
+        self.assertRedirects(response, reverse('profile'))
+        self.assertEqual(self._reload().ride, self.other_ride)
+        self.assertEqual(self._reload().email, 'rider@example.com')
+
+    def test_staff_can_keep_the_old_email_or_use_the_new_one(self):
+        # Arrange
+        self.client.force_login(self.staff)
+
+        for email in ('rider@example.com', 'new@example.com'):
+            with self.subTest(email):
+                # Act
+                response = self.client.post(self.staff_url, self._staff_data(email))
+
+                # Assert
+                self.assertEqual(response.status_code, 302)
+                self.assertEqual(self._reload().email, email)
+
+    def test_staff_can_change_only_the_capitals_of_the_old_email(self):
+        # Arrange
+        self.client.force_login(self.staff)
+
+        # Act
+        response = self.client.post(self.staff_url, self._staff_data('Rider@example.com'))
+
+        # Assert
+        self.assertEqual(response.status_code, 302)
+
+    def test_an_email_that_was_never_checked_is_checked_on_a_signed_in_registration(self):
+        # Arrange
+        Registration.objects.filter(pk=self.registration.pk).update(authenticated=False)
+        registration = self._reload()
+        registration.authenticated = True
+
+        # Act & Assert
+        with self.assertRaisesMessage(ValidationError, 'Email must match the account email'):
+            registration.full_clean(exclude=['state'])
+
+    def test_staff_get_a_message_for_any_other_email(self):
+        # Arrange
+        self.client.force_login(self.staff)
+
+        # Act
+        response = self.client.post(self.staff_url, self._staff_data('someone@example.com'))
+
+        # Assert
+        self.assertContains(response, 'Email must match the account email')
+        self.assertEqual(self._reload().email, 'rider@example.com')
+        self.assertEqual(self._reload().last_name, 'Person')
+        self.assertFalse(RegistrationSnapshot.objects.exists())
+
+    def test_rider_gets_a_message_when_the_saved_details_are_no_longer_valid(self):
+        # Arrange
+        Registration.objects.filter(pk=self.registration.pk).update(phone='12')
+        self.client.force_login(self.user)
+
+        # Act
+        response = self.client.post(self.url, self._post_data(ride=self.other_ride.id))
+
+        # Assert
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context['form'].non_field_errors())
+        self.assertEqual(self._reload().ride, self.ride)
+
+    def test_the_email_is_checked_again_when_the_registration_moves_to_another_account(self):
+        # Arrange
+        registration = self._reload()
+        registration.user = self.other_user
+
+        # Act & Assert
+        with self.assertRaisesMessage(ValidationError, 'Email must match the account email'):
+            registration.full_clean(exclude=['state'])

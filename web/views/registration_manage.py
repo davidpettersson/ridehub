@@ -2,7 +2,7 @@ import logging
 from functools import wraps
 
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -204,6 +204,8 @@ def staff_registration_edit(request: HttpRequest, event_id: int, registration_id
                 registration = get_object_or_404(Registration, id=registration_id, event=event)
                 form = StaffRegistrationForm(request.POST, event=event, registration=registration)
                 form.add_error(None, EVENT_CHANGED_MESSAGE)
+            except ValidationError as error:
+                form.add_error(None, error.messages)
     else:
         initial = {
             'first_name': registration.first_name,
@@ -250,7 +252,7 @@ def staff_registration_withdraw(request: HttpRequest, event_id: int, registratio
     try:
         service.staff_withdraw(registration, request.user)
     except ValueError:
-        logger.info("Registration %d was already withdrawn", registration.id)
+        logger.info("Registration %d could not be withdrawn", registration.id)
 
     return redirect('event_registrations_manage', event_id=event.id)
 
