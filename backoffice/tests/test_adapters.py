@@ -2,6 +2,7 @@ from unittest.mock import MagicMock, patch
 
 from django.test import TestCase, override_settings
 from django.contrib.auth.models import User, Group
+from django.urls import reverse
 
 from backoffice.adapters import RideHubSocialAccountAdapter
 
@@ -76,6 +77,39 @@ class TestRideHubSocialAccountAdapterConfigureObcUser(TestCase):
         self.adapter._configure_obc_user(user)
 
         self.assertEqual(user.groups.filter(name='Ride Administrators').count(), 1)
+
+
+class TestRideHubSocialAccountAdapterSessions(TestCase):
+    def setUp(self):
+        self.adapter = RideHubSocialAccountAdapter()
+        Group.objects.get_or_create(name='Ride Administrators')
+        self.user = User.objects.create_user(
+            username='volunteer@ottawabicycleclub.ca',
+            email='volunteer@ottawabicycleclub.ca',
+        )
+
+    def test_promotion_to_staff_ends_existing_sessions(self):
+        # Arrange
+        self.client.force_login(self.user)
+
+        # Act
+        self.adapter._configure_obc_user(self.user)
+
+        # Assert
+        self.assertRedirects(
+            self.client.get(reverse('profile')), '/login/?next=/profile', fetch_redirect_response=False
+        )
+
+    def test_repeat_staff_sign_in_keeps_existing_sessions(self):
+        # Arrange
+        self.adapter._configure_obc_user(self.user)
+        self.client.force_login(self.user)
+
+        # Act
+        self.adapter._configure_obc_user(self.user)
+
+        # Assert
+        self.assertEqual(self.client.get(reverse('profile')).status_code, 200)
 
 
 class TestRideHubSocialAccountAdapterConfigureObcUserMissingGroup(TestCase):

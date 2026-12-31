@@ -63,6 +63,14 @@ Club board members and volunteers who have Microsoft 365 accounts can sign in di
 - Automatically added to the "Ride Administrators" group
 - This happens on every login, ensuring permissions stay in sync
 
+**Sessions end on promotion**:
+- When an account becomes staff for the first time, every session opened before that sign-in is ended
+- This stops anyone who was already signed in to the account from gaining staff access
+
+**Exposed pages**:
+- Only the Microsoft sign-in pages from django-allauth are routed in `ridehub/urls.py`
+- Do not include `allauth.urls`: its signup and email pages accept addresses without verifying them
+
 **Configuration**:
 - Requires Azure AD app registration (see `docs/users-configure-azure-ad-authentication.md`)
 - Environment variables: `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET`, `AZURE_AD_TENANT_ID`
@@ -86,7 +94,9 @@ registrant clicks a verification link sent by email — having verified the emai
 in the past is not sufficient. Clicking the link confirms the registration, marks
 the email as verified, and signs the user in. Signed-in users registering for
 themselves are confirmed directly and their email is considered verified
-automatically. This nudges returning members to sign in rather than registering
+automatically. The verification link is always sent to the account's own address,
+even if staff have edited the email on the registration, and it only signs the user
+in when the two addresses match. This nudges returning members to sign in rather than registering
 anonymously.
 
 ## User Lifecycle

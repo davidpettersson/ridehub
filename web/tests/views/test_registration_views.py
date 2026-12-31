@@ -1389,6 +1389,44 @@ class RegistrationVerifyViewTests(TestCase):
         self.assertEqual(updated.state, Registration.STATE_CONFIRMED)
         self.assertEqual(int(self.client.session['_auth_user_id']), self.user.pk)
 
+    def test_verify_does_not_sign_in_when_registration_email_differs_from_account(self):
+        # Arrange
+        Registration.objects.filter(pk=self.registration.pk).update(email='someone-else@example.com')
+        token = TimestampSigner(salt=VERIFICATION_TOKEN_SALT).sign(str(self.registration.id))
+
+        # Act
+        response = self.client.get(reverse('registration_verify') + f'?token={token}')
+
+        # Assert
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_staff_cannot_redirect_a_verification_link_to_themselves(self):
+        # Arrange
+        staff = User.objects.create_user(
+            username='staff@example.com', email='staff@example.com', is_staff=True
+        )
+        form_data = {
+            'first_name': 'Verify', 'last_name': 'User',
+            'email': 'verify@example.com', 'phone': '+16135550100',
+            'membership_confirmation': 'on',
+        }
+        self.client.force_login(staff)
+        self.client.post(
+            reverse('staff_registration_edit', args=[self.event.id, self.registration.id]),
+            {**form_data, 'email': 'staff@example.com'},
+        )
+        self.client.logout()
+        mail.outbox = []
+
+        # Act
+        self.client.post(reverse('registration_create', args=[self.event.id]), form_data)
+
+        # Assert
+        self.registration = Registration.objects.get(pk=self.registration.pk)
+        self.assertEqual(self.registration.email, 'staff@example.com')
+        self.assertEqual([message.to for message in mail.outbox], [['verify@example.com']])
+
     def test_verify_invalid_token_shows_error(self):
         # Act
         response = self.client.get(reverse('registration_verify') + '?token=invalid-token')
