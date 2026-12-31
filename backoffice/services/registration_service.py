@@ -53,6 +53,14 @@ def mask_name_with_dots(registration: 'Registration') -> tuple[str, str]:
 NAME_MASKING_STRATEGY = mask_name_with_dots
 
 
+class EventClosedError(Exception):
+    pass
+
+
+class EventChangedError(Exception):
+    pass
+
+
 class RegistrationResult(Enum):
     CONFIRMED = 'confirmed'
     VERIFICATION_REQUIRED = 'verification_required'
@@ -154,8 +162,11 @@ class RegistrationService:
                 subject=f"Confirmed for {registration.event.name}",
                 recipient_list=[registration.email],
             )
-        except Exception:
-            logger.exception("Could not send the confirmation email for registration %d", registration.id)
+        except Exception as error:
+            logger.error(
+                "Could not send the confirmation email for registration %d (%s)",
+                registration.id, type(error).__name__,
+            )
 
     def _should_skip_verification(self, user: User, acting_user: User | None) -> bool:
         if acting_user is not None and acting_user.is_authenticated and acting_user.pk == user.pk:
@@ -302,7 +313,7 @@ class RegistrationService:
         user = self.user_service.find_by_email_or_create(user_detail, update_existing=update_existing)
 
         with transaction.atomic():
-            event = Event.objects.select_for_update().get(pk=event.pk)
+            event = self._lock_unchanged_event(event)
             result, registration = self._save_registration(
                 event, user, user_detail, registration_detail, request_detail, acting_user)
 
@@ -312,6 +323,12 @@ class RegistrationService:
             self._send_verification_email(registration)
 
         return result
+
+    def _lock_unchanged_event(self, event: Event) -> Event:
+        current = Event.objects.select_for_update().get(pk=event.pk)
+        if self.get_event_requirements(current) != self.get_event_requirements(event):
+            raise EventChangedError(f'Event {event.id} asks for different details now.')
+        return current
 
     def _save_registration(self, event: Event, user: User, user_detail: UserDetail,
                            registration_detail: RegistrationDetail, request_detail: RequestDetail | None,
@@ -558,9 +575,9 @@ class RegistrationService:
         user = self.user_service.find_by_email_or_create(user_detail, update_existing=True)
 
         with transaction.atomic():
-            event = Event.objects.select_for_update().get(pk=event.pk)
+            event = self._lock_unchanged_event(event)
             if event.cancelled or event.archived:
-                raise ValueError('Riders cannot be added to a cancelled or archived event.')
+                raise EventClosedError('Riders cannot be added to a cancelled or archived event.')
 
             existing = Registration.objects.filter(
                 user=user, event=event,

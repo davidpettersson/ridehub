@@ -12,6 +12,7 @@ from django.utils import timezone
 from backoffice.models import Event, Program, Registration
 from backoffice.services.registration_service import (
     VERIFICATION_TOKEN_SALT,
+    EventClosedError,
     RegistrationDetail,
     RegistrationResult,
     RegistrationService,
@@ -122,7 +123,7 @@ class RegistrationRaceTests(TransactionTestCase):
 
     def test_event_cancelled_while_staff_add_a_rider(self):
         # Act & Assert
-        with self._change_when_locked(state=Event.STATE_CANCELLED), self.assertRaises(ValueError):
+        with self._change_when_locked(state=Event.STATE_CANCELLED), self.assertRaises(EventClosedError):
             self.service.staff_register(self.user_detail, self.registration_detail, self.event, self.staff)
         self.assertFalse(Registration.objects.exists())
         self.assertEqual(mail.outbox, [])
