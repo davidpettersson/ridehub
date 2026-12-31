@@ -52,7 +52,8 @@ class RegistrationAlertService:
 
         return Registration.objects.filter(
             state__in=UNCONFIRMED_STATES,
+            event__state=Event.STATE_LIVE,
             submitted_at__lte=cutoff,
             event__starts_at__gte=now,
             event__starts_at__lte=now + UNCONFIRMED_ALERT_EVENT_HORIZON,
-        ).exclude(event__state=Event.STATE_ARCHIVED).select_related('event').order_by('event__starts_at', 'submitted_at')
+        ).select_related('event').order_by('event__starts_at', 'submitted_at')

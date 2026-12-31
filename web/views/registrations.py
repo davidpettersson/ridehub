@@ -153,6 +153,9 @@ def registration_create(request: HttpRequest, event_id: int) -> HttpResponseRedi
                 request.user.refresh_from_db()
                 update_session_auth_hash(request, request.user)
 
+            if result == RegistrationResult.UNAVAILABLE:
+                return redirect('event_detail', event_id=event.id)
+
             if result == RegistrationResult.VERIFICATION_REQUIRED:
                 return redirect('registration_verification_sent')
 

@@ -76,7 +76,7 @@ def staff_registration_add(request: HttpRequest, event_id: int) -> HttpResponse:
 
     event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
-    if event.external_registration_url:
+    if event.external_registration_url or event.cancelled:
         return redirect('event_detail', event_id=event.id)
 
     if request.method == 'POST':
@@ -107,7 +107,11 @@ def staff_registration_add(request: HttpRequest, event_id: int) -> HttpResponse:
                 if 'prospective_member' in data else None,
             )
 
-            result = service.staff_register(user_detail, registration_detail, event, request.user)
+            try:
+                result = service.staff_register(user_detail, registration_detail, event, request.user)
+            except ValueError:
+                return redirect('event_detail', event_id=event.id)
+
             if result is None:
                 form.add_error(None, "This person already has an active registration for this event.")
             else:
