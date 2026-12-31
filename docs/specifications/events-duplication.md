@@ -13,9 +13,10 @@ rides, and so they need more of a bulk editing functionality in combination with
 Rules:
 
  - Duplication of an event creates a new event record.
- - All fields from the existing event are copied over to the new event, with exceptions:
+ - All fields from the existing event are copied over to the new event, with exceptions. A field added to the
+   event later is copied too, unless it is listed in `FIELDS_NOT_DUPLICATED` in `EventService`:
    - A new event must never carry over any cancellation status.
-   - A new event starts as visible by default.
+   - A new event keeps the state of a draft, announced or live event. A cancelled event is duplicated as a draft.
    - A new event must never carry over archived status. An archived event may be duplicated; the
      duplicate is created as a draft.
    - A new event must never carry over legacy import fields.
@@ -38,7 +39,9 @@ Flow:
  - When the administrator presses save, the new events should be created as per the rules above, with the following side-effects:
    - Name should be changed to what was entered in the bulk edit view
    - Date of the event should be updated to what was entered in the bulk view
-   - Start time, end time, and registration close time inherit the same time of day from the original event, shifted to the new date
+   - Start time, end time, and registration close time inherit the same time of day from the original event, shifted to the new date. Dates and times are Ottawa local time, so a 9 am event stays at 9 am across a clock change
+ - The new date must be between a year ago and five years from now
+ - If something is wrong with one row, nothing is created and the page keeps what was entered
  - Once everything is saved, the ride administrator must be redirected to the event index view with a success message at the top
 
 ## Field copying rules
@@ -48,15 +51,16 @@ Flow:
 | name | Use form value |
 | location, location_url, description | Copy from source |
 | external_registration_url, registration_limit | Copy from source |
-| virtual, ride_leaders_wanted | Copy from source |
-| requires_emergency_contact, requires_membership | Copy from source |
+| virtual, all_day, registration_enabled, ride_leaders_wanted | Copy from source |
+| requires_emergency_contact, requires_membership, ask_first_time_attendee, ask_prospective_member | Copy from source |
 | organizer_email | Copy from source |
 | program | Same FK reference |
 | starts_at | Inherit time from source, use new date from form |
 | ends_at | Inherit time from source, shift date by same offset as starts_at |
 | registration_closes_at | Inherit time from source, shift date by same offset as starts_at |
-| visible | Set to `True` |
+| state | Copy from source when draft, announced or live, otherwise `draft` |
 | cancelled, cancelled_at, cancellation_reason | Reset to defaults |
+| rescheduled_at, reschedule_reason, previous_starts_at, previous_ends_at | Do not copy (use defaults) |
 | archived_at, archival_reason | Do not copy (use defaults) |
 | legacy, legacy_event_id | Do not copy (use defaults) |
 

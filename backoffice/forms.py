@@ -1,4 +1,5 @@
 from copy import copy
+from datetime import date, timedelta
 
 from django import forms
 from django.core.exceptions import ValidationError
@@ -7,6 +8,12 @@ from django_fsm import TransitionNotAllowed
 
 from .models import Event
 from .widgets import EndsAtWidget, RegistrationClosesAtWidget
+
+
+def validate_duplicate_date(value: date) -> None:
+    today = timezone.localdate()
+    if not today - timedelta(days=366) <= value <= today + timedelta(days=5 * 366):
+        raise ValidationError('Enter a date between a year ago and five years from now.')
 
 
 class EventDuplicationForm(forms.Form):
@@ -18,6 +25,7 @@ class EventDuplicationForm(forms.Form):
             format='%Y-%m-%d'
         ),
         input_formats=['%Y-%m-%d'],
+        validators=[validate_duplicate_date],
         label="New Date"
     )
 
