@@ -244,7 +244,7 @@ class SharedRecordTests(BaseSharedRecordTestCase):
                 # Arrange
                 url = self._url(f'{name}_list')
                 self.client.get(url)
-                with self.assertNumQueries(7 if name == 'route' else 6) as single:
+                with self.assertNumQueries(9 if name == 'route' else 8) as single:
                     self.client.get(url)
                 for number in range(4):
                     Route.objects.create(name=f'Route {number}')

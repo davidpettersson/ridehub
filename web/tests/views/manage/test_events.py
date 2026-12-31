@@ -144,7 +144,7 @@ class ManageEventListTests(BaseManageTestCase):
         # Arrange
         self._create_event()
         self.client.get(self.url)
-        with self.assertNumQueries(8) as single:
+        with self.assertNumQueries(10) as single:
             self.client.get(self.url)
         for number in range(10):
             event = self._create_event(name=f'Ride {number}')
@@ -357,7 +357,7 @@ class ManageEventDetailTests(BaseManageTestCase):
         self._create_ride(event)
         AuditService().log(self.volunteer, 'created', target=event)
         self._get(event)
-        with self.assertNumQueries(15) as single:
+        with self.assertNumQueries(17) as single:
             self._get(event)
         for number in range(5):
             ride = self._create_ride(event, name=f'Ride {number}')

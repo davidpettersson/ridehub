@@ -22,6 +22,7 @@
             </div>
             <form action="{{ request.path }}" method="POST">
                 {% csrf_token %}
+                {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
                 <div class="mb-4">
                     <label class="form-label" for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
                     {{ form.email|addclass:"form-control" }}
@@ -41,7 +42,8 @@
         <p class="small text-muted mb-2">
             Club volunteer with an @ottawabicycleclub.ca account?
         </p>
-        <a href="{% url 'microsoft_login' %}"
+        <a href="{% url 'microsoft_login' %}{% if next_url %}?next={{ next_url|urlencode:'' }}{% endif %}"
+           hx-boost="false"
            class="btn btn-outline-secondary d-inline-flex align-items-center gap-2">
             <svg class="me-1" width="16" height="16" viewBox="0 0 21 21">
                 <rect x="1" y="1" width="9" height="9" fill="#f25022"/>

@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 from django.contrib.auth.models import User
 from django.core import mail
 from django.test import TestCase, Client, override_settings
@@ -18,6 +20,38 @@ class LoginFormViewTests(TestCase):
         self.assertTemplateUsed(response, 'web/login/login_form.html')
         self.assertContains(response, 'Log in')
         self.assertContains(response, f'href="{self.url}"')
+
+    def test_microsoft_sign_in_returns_to_the_requested_page(self):
+        # Arrange
+        requested = reverse('manage:event_list') + '?q=river&period=past'
+
+        # Act
+        response = self.client.get(requested, follow=True)
+
+        # Assert
+        url = f'{reverse("microsoft_login")}?{urlencode({"next": requested})}'
+        self.assertContains(response, f'href="{url}"')
+
+    def test_mistyped_address_keeps_the_requested_page(self):
+        # Arrange
+        requested = reverse('manage:event_list')
+
+        # Act
+        page = self.client.get(self.url, {'next': requested})
+        response = self.client.post(self.url, {'email': 'mistyped', 'next': requested})
+
+        # Assert
+        self.assertContains(page, f'<input type="hidden" name="next" value="{requested}">', html=True)
+        self.assertContains(response, f'href="{reverse("microsoft_login")}?{urlencode({"next": requested})}"')
+
+    def test_microsoft_sign_in_ignores_other_sites(self):
+        for target in ('https://example.com/manage', '//example.com', 'javascript:alert(1)', ''):
+            with self.subTest(target=target):
+                # Act
+                response = self.client.get(self.url, {'next': target})
+
+                # Assert
+                self.assertContains(response, f'href="{reverse("microsoft_login")}"')
 
 
 class LogoutViewTests(TestCase):

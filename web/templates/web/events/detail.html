@@ -6,36 +6,26 @@
 {% block title %}{{ event.name }} - Event Details{% endblock %}
 {% block content %}
     <div class="mb-4">
-        <div class="d-flex flex-wrap gap-2 align-items-center mb-4">
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-4" hx-boost="false">
             <a href="{% url 'events' %}" class="btn btn-outline-secondary btn-sm rounded-pill d-inline-flex align-items-center">
                 <i class="bi bi-arrow-left me-2"></i> Back to events
             </a>
             {% if user.is_staff %}
-            <a href="{% url 'admin:backoffice_event_change' event.id %}" class="btn btn-primary btn-sm rounded-pill d-inline-flex align-items-center">
-                <i class="bi bi-pencil me-2"></i> Edit event
+            <a href="{% url 'manage:event_detail' event.id %}" class="btn btn-primary btn-sm rounded-pill d-inline-flex align-items-center">
+                <i class="bi bi-pencil me-2"></i> Manage event
             </a>
             {% if not event.external_registration_url %}
             <a href="{% url 'event_registrations_manage' event.id %}" class="btn btn-primary btn-sm rounded-pill d-inline-flex align-items-center">
                 <i class="bi bi-people me-2"></i> Manage registrations
             </a>
             {% endif %}
-            <form method="post" action="{% url 'admin:backoffice_event_changelist' %}" class="d-inline">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="duplicate_event">
-                <input type="hidden" name="_selected_action" value="{{ event.id }}">
-                <button type="submit" class="btn btn-outline-primary btn-sm rounded-pill d-inline-flex align-items-center">
-                    <i class="bi bi-files me-2"></i> Duplicate event
-                </button>
-            </form>
+            <a href="{% url 'manage:event_duplicate' event.id %}" class="btn btn-outline-primary btn-sm rounded-pill d-inline-flex align-items-center">
+                <i class="bi bi-files me-2"></i> Duplicate event
+            </a>
             {% if event.cancellable %}
-            <form method="post" action="{% url 'admin:backoffice_event_changelist' %}" class="d-inline">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="cancel_event">
-                <input type="hidden" name="_selected_action" value="{{ event.id }}">
-                <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill d-inline-flex align-items-center">
-                    <i class="bi bi-x-circle me-2"></i> Cancel event
-                </button>
-            </form>
+            <a href="{% url 'manage:event_cancel' event.id %}" class="btn btn-outline-danger btn-sm rounded-pill d-inline-flex align-items-center">
+                <i class="bi bi-x-circle me-2"></i> Cancel event
+            </a>
             {% endif %}
             {% endif %}
         </div>
