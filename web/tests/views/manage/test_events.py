@@ -155,14 +155,25 @@ class ManageEventListTests(BaseManageTestCase):
         with self.assertNumQueries(len(single)):
             self.client.get(self.url)
 
-    def test_public_events_link_is_not_highlighted(self):
+    def test_only_the_manage_link_is_highlighted(self):
         # Arrange
         event = self._create_event()
 
         # Act & Assert
         for url in (self.url, reverse('manage:event_detail', args=[event.id])):
-            self.assertNotContains(self.client.get(url), 'nav-link-obc active')
-        self.assertContains(self.client.get(reverse('event_detail', args=[event.id])), 'nav-link-obc active')
+            response = self.client.get(url)
+            self.assertContains(response, 'nav-link-obc active">Manage')
+            self.assertContains(response, 'nav-link-obc active', count=1)
+        public_page = self.client.get(reverse('event_detail', args=[event.id]))
+        self.assertContains(public_page, 'nav-link-obc active">Events')
+        self.assertNotContains(public_page, 'nav-link-obc active">Manage')
+
+    def test_only_volunteers_see_the_manage_link(self):
+        # Arrange
+        self.client.force_login(self.member)
+
+        # Act & Assert
+        self.assertNotContains(self.client.get(reverse('upcoming')), self.url.rsplit('/', 1)[0] + '/')
 
     def test_event_names_are_escaped(self):
         # Arrange
@@ -346,7 +357,7 @@ class ManageEventDetailTests(BaseManageTestCase):
         self._create_ride(event)
         AuditService().log(self.volunteer, 'created', target=event)
         self._get(event)
-        with self.assertNumQueries(11) as single:
+        with self.assertNumQueries(14) as single:
             self._get(event)
         for number in range(5):
             ride = self._create_ride(event, name=f'Ride {number}')

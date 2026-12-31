@@ -6,6 +6,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db.models import Count, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
+from django_fsm import can_proceed
 
 from audit.models import AuditEvent
 from backoffice.models import Event, Program, Registration, Ride
@@ -18,11 +19,23 @@ HISTORY_LABELS = {
     'updated': 'Edited',
     'deleted': 'Deleted',
     'published': 'Published',
+    'announced': 'Announced',
+    'hidden': 'Changed to draft',
     'cancelled': 'Cancelled',
     'rescheduled': 'Rescheduled',
     'duplicated': 'Created as a duplicate',
     'archived': 'Archived',
 }
+
+
+@dataclass(frozen=True)
+class EventActions:
+    publish: bool
+    announce: bool
+    hide: bool
+    cancel: bool
+    reschedule: bool
+    archive: bool
 
 
 @dataclass(frozen=True)
@@ -69,6 +82,16 @@ class EventManagementService:
             events = events.filter(Q(name__icontains=query) | Q(program__name__icontains=query))
 
         return events
+
+    def fetch_actions(self, event: Event) -> EventActions:
+        return EventActions(
+            publish=can_proceed(event.live),
+            announce=can_proceed(event.announce),
+            hide=can_proceed(event.draft),
+            cancel=can_proceed(event.cancel),
+            reschedule=event.reschedulable,
+            archive=can_proceed(event.archive),
+        )
 
     @staticmethod
     def _count_per_event(queryset: QuerySet) -> Coalesce:

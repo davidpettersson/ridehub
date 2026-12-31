@@ -1,0 +1,10 @@
+{% extends 'web/manage/events/_action.html' %}
+{% block manage_title %}Duplicate this event{% endblock %}
+{% block action_title %}Duplicate this event{% endblock %}
+{% block action_intro %}
+<p>Copies the settings, rides and speed ranges, but not the registrations.{% if event.cancelled %} The new event starts as a draft.{% else %} The new event has the same status as this one: {{ event.get_state_display|lower }}.{% endif %}</p>
+{% endblock %}
+{% block action_form %}
+{% url 'manage:event_detail' event.id as event_url %}
+{% include 'web/manage/_form.html' with submit_label='Duplicate' submit_class='btn-primary' cancel_url=event_url %}
+{% endblock %}

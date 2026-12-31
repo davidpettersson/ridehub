@@ -30,6 +30,22 @@ class EventModelTestCase(TestCase):
             password='testpassword'
         )
 
+    def test_dates_far_in_the_future_are_refused(self):
+        for field in ('starts_at', 'ends_at'):
+            with self.subTest(field=field):
+                # Arrange
+                event = Event(
+                    program=self.program, name='Ride', description='x', starts_at=self.tomorrow,
+                    registration_closes_at=self.now)
+
+                # Act & Assert
+                setattr(event, field, self.now + timedelta(days=5 * 366 - 1))
+                event.clean()
+                setattr(event, field, self.now + timedelta(days=5 * 366 + 1))
+                with self.assertRaises(ValidationError) as raised:
+                    event.clean()
+                self.assertEqual(list(raised.exception.message_dict), [field])
+
     def test_capacity_remaining_with_no_limit(self):
         self.assertIsNone(self.event.capacity_remaining)
         self.assertTrue(self.event.has_capacity_available)

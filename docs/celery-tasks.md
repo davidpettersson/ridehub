@@ -34,6 +34,8 @@ down: the task also runs every 5 minutes and picks up everything still unsent.
   attempts in total, which is just over a day. Giving up is logged as an error. Unsent and sent
   notifications are listed in the admin under Event notifications, which needs the
   `backoffice.view_eventnotification` permission
+- The event's page under `/manage` shows how many riders were emailed. "Try again now" restarts the
+  attempts for everyone who hasn't been reached
 - The row is locked while its email is sent, so overlapping runs don't email a rider twice.
   If the worker dies between sending and recording it, that rider can get a second copy
 - A newer change to the event replaces notifications that haven't been sent yet

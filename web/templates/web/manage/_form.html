@@ -1,0 +1,15 @@
+<form method="post" class="card shadow-sm" novalidate>
+    <div class="card-body p-4">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+        <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
+        {% endif %}
+        {% for field in form %}
+        {% include 'web/manage/_field.html' %}
+        {% endfor %}
+        <div class="d-flex flex-wrap gap-2 mt-4">
+            <button type="submit" class="btn {{ submit_class|default:'btn-primary' }}">{{ submit_label }}</button>
+            <a href="{{ cancel_url }}" class="btn btn-outline-secondary">{{ back_label|default:"Don't change anything" }}</a>
+        </div>
+    </div>
+</form>

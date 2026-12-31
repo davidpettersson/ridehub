@@ -401,7 +401,7 @@ class LastKnownStartTests(BaseEventNotificationTestCase):
                 self.assertEqual(count, 1)
                 self.assertEqual(len(mail.outbox), 1)
                 for body in (mail.outbox[0].body, mail.outbox[0].alternatives[0][0]):
-                    self.assertIn('The event is back at its original time.', body)
+                    self.assertIn('The event is back at its earlier time.', body)
                     self.assertNotIn('Previously:', body)
                     self.assertIn(self._date(self.event.starts_at), body)
 
@@ -504,3 +504,102 @@ class RescheduleRaceTests(BaseEventNotificationTestCase):
         self.assertEqual(count, 1)
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn(timezone.localtime(self.now + timedelta(days=9)).strftime('Now: %A'), mail.outbox[0].body)
+
+
+class NotificationSummaryTests(BaseEventNotificationTestCase):
+    def test_event_without_changes_has_no_summary(self):
+        # Arrange
+        self._create_registration(1)
+
+        # Act & Assert
+        self.assertIsNone(self.service.summarize(self.event))
+
+    def test_change_without_riders_has_no_summary(self):
+        # Arrange
+        self._cancel()
+
+        # Act & Assert
+        self.assertIsNone(self.service.summarize(self.event))
+
+    def test_counts_sent_waiting_and_failed(self):
+        # Arrange
+        for number in range(4):
+            self._create_registration(number)
+        with self._fail_for('rider1@example.com', 'rider2@example.com'), self.assertLogs(LOGGER, level='WARNING'):
+            self._cancel()
+        EventNotification.objects.filter(registration__email='rider2@example.com').update(
+            attempts=EventNotification.MAX_ATTEMPTS)
+
+        # Act
+        summary = self.service.summarize(self.event)
+
+        # Assert
+        self.assertEqual((summary.sent, summary.waiting, summary.failed), (2, 1, 1))
+        self.assertEqual((summary.total, summary.unsent), (4, 2))
+
+    def test_only_counts_emails_about_the_latest_change(self):
+        # Arrange
+        self._create_registration(1)
+        self._reschedule(days=7)
+        self._cancel()
+
+        # Act & Assert
+        self.assertEqual(self.service.summarize(self.event).total, 1)
+
+    def test_counts_riders_told_after_a_later_change_made_without_notifying(self):
+        # Arrange
+        for number in range(3):
+            self._create_registration(number)
+        with patch('backoffice.tasks.deliver_event_notifications.delay'):
+            self._reschedule(days=7)
+            self._reschedule(days=8, notify_registrants=False)
+
+        # Act
+        self.service.deliver_due(self.event.id)
+        summary = self.service.summarize(self.event)
+
+        # Assert
+        self.assertEqual((summary.sent, summary.total), (3, 3))
+
+    def test_leaves_out_unsent_emails_to_riders_who_withdrew(self):
+        # Arrange
+        registration = self._create_registration(1)
+        with self._fail_for('rider1@example.com'), self.assertLogs(LOGGER, level='WARNING'):
+            self._cancel()
+        registration.withdraw()
+        registration.save()
+
+        # Act & Assert
+        self.assertIsNone(self.service.summarize(self.event))
+
+
+class RetryUnsentTests(BaseEventNotificationTestCase):
+    def test_retries_failed_and_waiting_but_not_sent_or_withdrawn(self):
+        # Arrange
+        registrations = [self._create_registration(number) for number in range(4)]
+        failing = ('rider1@example.com', 'rider2@example.com', 'rider3@example.com')
+        with self._fail_for(*failing), self.assertLogs(LOGGER, level='WARNING'):
+            self._cancel()
+        registrations[1].event_notifications.update(attempts=EventNotification.MAX_ATTEMPTS)
+        registrations[3].withdraw()
+        registrations[3].save()
+        mail.outbox.clear()
+
+        # Act
+        count = self.service.retry_unsent(self.event)
+
+        # Assert
+        self.assertEqual(count, 2)
+        self.assertEqual(self._recipients(), ['rider1@example.com', 'rider2@example.com'])
+
+    def test_leaves_other_events_alone(self):
+        # Arrange
+        other_event = self._create_event('Other Ride')
+        self._create_registration(1, event=other_event)
+        self._cancel()
+        with self._fail_for('rider1@example.com'), self.assertLogs(LOGGER, level='WARNING'):
+            EventService().cancel_event(other_event, 'Snow', self.staff_user)
+
+        # Act & Assert
+        self.assertEqual(self.service.retry_unsent(self.event), 0)
+        self.assertEqual(mail.outbox, [])

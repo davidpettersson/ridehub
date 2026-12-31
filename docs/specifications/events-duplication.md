@@ -2,7 +2,7 @@
 
 ## Summary
 
-Duplication of events happens in the admin. It is meant to reduce the work burden for ride administrators that
+Duplication of events happens in the management pages (`/manage`), one event at a time, or in the admin. It is meant to reduce the work burden for ride administrators that
 frequently need to create either a new single or multiple events based off existing records. For instance,
 one ride admin needs to duplicate his Thursday ride event to happen the next Thursday and only make minimal
 changes to it. Other ride administrators need to duplicate a month's worth of events, for instance all Sunday

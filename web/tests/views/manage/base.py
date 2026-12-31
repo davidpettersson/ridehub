@@ -9,7 +9,7 @@ from backoffice.models import Event, Program, Registration, Ride, Route, SpeedRa
 
 class BaseManageTestCase(TestCase):
     def setUp(self):
-        self.now = timezone.now()
+        self.now = timezone.localtime().replace(hour=12, minute=0, second=0, microsecond=0)
         self.program = Program.objects.create(name='Sunday Rides')
         self.route = Route.objects.create(name='River Loop', distance=60)
         self.speed_range = SpeedRange.objects.create(lower_limit=20, upper_limit=24)

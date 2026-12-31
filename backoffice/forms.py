@@ -12,7 +12,7 @@ from .widgets import EndsAtWidget, RegistrationClosesAtWidget
 
 def validate_duplicate_date(value: date) -> None:
     today = timezone.localdate()
-    if not today - timedelta(days=366) <= value <= today + timedelta(days=5 * 366):
+    if not today - timedelta(days=366) <= value <= today + Event.LATEST_START:
         raise ValidationError('Enter a date between a year ago and five years from now.')
 
 
@@ -51,10 +51,11 @@ class EventRescheduleForm(forms.Form):
         required=False,
         widget=forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'),
         input_formats=['%Y-%m-%dT%H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M'],
-        help_text='Must be at or before the new start time.',
+        help_text='At or before the new start. May be blank if riders register on another website.',
     )
     reschedule_reason = forms.CharField(
         label='Reason for rescheduling',
+        max_length=2000,
         widget=forms.Textarea(attrs={'rows': 5, 'cols': 80}),
         help_text='Shown on the event page and included in the notification email.',
     )

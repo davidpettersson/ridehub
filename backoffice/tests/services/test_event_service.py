@@ -5,7 +5,9 @@ from unittest.mock import MagicMock, patch
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 from django.utils import timezone
+from django_fsm import TransitionNotAllowed
 
+from audit.models import AuditEvent
 from backoffice.models import Event, Forecast, Program, Registration, Ride, Route, SpeedRange
 from backoffice.services.event_service import EventService, FIELDS_NOT_DUPLICATED
 from backoffice.services.forecast_service import YOW_LOCATION
@@ -1177,3 +1179,90 @@ class EventServiceForecastTestCase(TestCase):
 
         # Assert
         self.assertEqual(len(forecasts), 1)
+
+
+class EventStateChangeTests(TestCase):
+    def setUp(self):
+        self.program = Program.objects.create(name='Test Program')
+        self.user = User.objects.create_user(username='staff', email='staff@example.com', is_staff=True)
+        self.event = Event.objects.create(
+            program=self.program, name='Ride', starts_at=timezone.now() + timedelta(days=2),
+            registration_closes_at=timezone.now() + timedelta(days=1))
+        self.service = EventService()
+
+    def _register(self):
+        Registration.objects.create(
+            event=self.event, name='Rider', email='rider@example.com', state=Registration.STATE_CONFIRMED)
+
+    def test_change_state_is_saved_and_recorded(self):
+        # Act
+        self.service.change_state(self.event, Event.STATE_DRAFT, self.user)
+
+        # Assert
+        self.assertEqual(Event.objects.get(pk=self.event.pk).state, Event.STATE_DRAFT)
+        self.assertEqual(AuditEvent.objects.get().action, 'hidden')
+
+    def test_change_state_refuses_cancelling_and_archiving(self):
+        for state in (Event.STATE_CANCELLED, Event.STATE_ARCHIVED, ''):
+            with self.subTest(state=state), self.assertRaises(ValueError):
+                # Act & Assert
+                self.service.change_state(self.event, state, self.user)
+
+    def test_event_cancelled_after_it_was_loaded_stays_cancelled(self):
+        # Arrange
+        outdated = Event.objects.get(pk=self.event.pk)
+        self.service.cancel_event(self.event, 'Snow', self.user)
+
+        # Act & Assert
+        with self.assertRaises(TransitionNotAllowed):
+            self.service.change_state(outdated, Event.STATE_DRAFT, self.user)
+        self.assertEqual(Event.objects.get(pk=self.event.pk).state, Event.STATE_CANCELLED)
+
+    def test_archiving_an_outdated_copy_keeps_the_cancellation(self):
+        # Arrange
+        outdated = Event.objects.get(pk=self.event.pk)
+        self.service.cancel_event(self.event, 'Snow', self.user)
+
+        # Act
+        self.service.archive_event(outdated, 'Entered twice', self.user)
+
+        # Assert
+        self.assertEqual(Event.objects.get(pk=self.event.pk).cancellation_reason, 'Snow')
+
+    def test_change_state_checks_registrations_made_after_the_event_was_loaded(self):
+        # Arrange
+        self.assertEqual(self.event.registration_count, 0)
+        self._register()
+
+        # Act & Assert
+        with self.assertRaises(TransitionNotAllowed):
+            self.service.change_state(self.event, Event.STATE_DRAFT, self.user)
+        self.assertEqual(Event.objects.get(pk=self.event.pk).state, Event.STATE_LIVE)
+        self.assertFalse(AuditEvent.objects.exists())
+
+    def test_archive_is_saved_and_recorded(self):
+        # Act
+        self.service.archive_event(self.event, ' Entered twice ', self.user)
+
+        # Assert
+        event = Event.objects.get(pk=self.event.pk)
+        self.assertEqual((event.state, event.archival_reason), (Event.STATE_ARCHIVED, 'Entered twice'))
+        self.assertIsNotNone(event.archived_at)
+        self.assertEqual(AuditEvent.objects.get().action, 'archived')
+
+    def test_archive_needs_a_reason_and_no_registered_riders(self):
+        # Act & Assert
+        with self.assertRaises(ValueError):
+            self.service.archive_event(self.event, ' ', self.user)
+        self._register()
+        with self.assertRaises(TransitionNotAllowed):
+            self.service.archive_event(self.event, 'Oops', self.user)
+        self.assertEqual(Event.objects.get(pk=self.event.pk).archival_reason, '')
+
+    def test_duplicate_records_who_made_it(self):
+        # Act
+        copy = self.service.duplicate_event(self.event, 'Copy', timezone.localdate(), actor=self.user)
+
+        # Assert
+        audit_event = AuditEvent.objects.get()
+        self.assertEqual((audit_event.action, audit_event.target, audit_event.actor), ('duplicated', copy, self.user))

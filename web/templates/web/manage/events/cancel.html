@@ -1,0 +1,13 @@
+{% extends 'web/manage/events/_action.html' %}
+{% block manage_title %}Cancel this event{% endblock %}
+{% block action_title %}Cancel this event{% endblock %}
+{% block action_intro %}
+<p>{% if registration_counts.confirmed %}<strong>{{ registration_counts.confirmed }} registered rider{{ registration_counts.confirmed|pluralize }}</strong> will be told by email.{% else %}No riders are registered, so nobody will be emailed.{% endif %} The event stays visible, marked as cancelled. This can't be undone.</p>
+{% if is_over and registration_counts.confirmed %}
+<div class="alert alert-warning">This event already took place. Its riders will still be emailed.</div>
+{% endif %}
+{% endblock %}
+{% block action_form %}
+{% url 'manage:event_detail' event.id as event_url %}
+{% include 'web/manage/_form.html' with submit_label='Cancel the event' submit_class='btn-danger' cancel_url=event_url %}
+{% endblock %}

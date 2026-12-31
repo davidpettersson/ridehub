@@ -1,9 +1,10 @@
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q, QuerySet
+from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 
 from backoffice.models import Event, EventNotification, Registration
@@ -14,6 +15,29 @@ logger = logging.getLogger(__name__)
 FIRST_RETRY_DELAY = timedelta(minutes=5)
 
 LONGEST_RETRY_DELAY = timedelta(hours=1)
+
+
+def describe_notifications(count: int) -> str:
+    if count == 0:
+        return 'There were no riders to notify.'
+    if count == 1:
+        return '1 rider is being notified by email.'
+    return f'{count} riders are being notified by email.'
+
+
+@dataclass(frozen=True)
+class NotificationSummary:
+    sent: int
+    waiting: int
+    failed: int
+
+    @property
+    def total(self) -> int:
+        return self.sent + self.waiting + self.failed
+
+    @property
+    def unsent(self) -> int:
+        return self.waiting + self.failed
 
 
 class EventNotificationService:
@@ -56,6 +80,36 @@ class EventNotificationService:
             attempts__lt=EventNotification.MAX_ATTEMPTS,
             registration__state=Registration.STATE_CONFIRMED,
         ).count()
+
+    def summarize(self, event: Event) -> NotificationSummary | None:
+        changed_at = event.cancelled_at or event.rescheduled_at
+        if changed_at is None:
+            return None
+
+        reachable = Q(registration__state=Registration.STATE_CONFIRMED)
+        unsent = Q(sent_at__isnull=True) & reachable
+        gave_up = Q(attempts__gte=EventNotification.MAX_ATTEMPTS)
+
+        summary = NotificationSummary(**event.notifications.aggregate(
+            sent=Count('id', filter=Q(sent_at__gte=changed_at)),
+            waiting=Count('id', filter=unsent & ~gave_up),
+            failed=Count('id', filter=unsent & gave_up),
+        ))
+        return summary if summary.total else None
+
+    def retry_unsent(self, event: Event) -> int:
+        with transaction.atomic():
+            notifications = event.notifications.filter(
+                sent_at__isnull=True,
+                registration__state=Registration.STATE_CONFIRMED,
+            )
+            retried = EventNotification.objects.filter(
+                id__in=list(
+                    notifications.select_for_update(skip_locked=True, of=('self',)).values_list('id', flat=True)),
+            ).update(attempts=0, next_attempt_at=timezone.now())
+
+        self.start_delivery(event)
+        return retried
 
     def start_delivery(self, event: Event) -> None:
         from backoffice.tasks import deliver_event_notifications
