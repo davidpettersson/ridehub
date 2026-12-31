@@ -11,8 +11,10 @@ from sesame.utils import get_query_string
 from sesame.views import LoginView as SesameLoginView
 
 from backoffice.services.email_service import EmailService
+from backoffice.services.rate_limit_service import LOGIN_LINK_PER_ADDRESS, LOGIN_LINK_PER_EMAIL
 from web.forms import EmailLoginForm
 from backoffice.utils import lower_email
+from web.rate_limiting import limit_requests
 from web.utils import get_sesame_max_age_minutes, is_sesame_one_time, get_absolute_url
 
 logger = logging.getLogger(__name__)
@@ -65,6 +67,15 @@ class LoginFormView(FormView):
 
     def form_valid(self, form):
         lowercase_email = lower_email(form.cleaned_data['email'])
+        limited = limit_requests(
+            self.request,
+            per_address=LOGIN_LINK_PER_ADDRESS,
+            per_account=LOGIN_LINK_PER_EMAIL,
+            accounts=[lowercase_email],
+        )
+        if limited:
+            return limited
+
         self._email_submitted(lowercase_email)
         return render(self.request, "web/login/login_email_sent.html")
 

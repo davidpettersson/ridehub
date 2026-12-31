@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from django.contrib.auth.models import User
+from django.db.models import Q
 from returns.maybe import Maybe, Some, Nothing
 
 from backoffice.models import UserProfile
@@ -22,6 +23,15 @@ class UserService(object):
         ensure(name_visibility in UserProfile.NameVisibility.values, "valid name visibility choice")
         user.profile.name_visibility = name_visibility
         user.profile.save(update_fields=['name_visibility'])
+
+    def fetch_password_sign_in_accounts(self, identifier: str) -> list[int]:
+        return list(
+            User.objects.filter(
+                Q(username=identifier)
+                | Q(email__iexact=identifier)
+                | Q(emailaddress__email__iexact=identifier)
+            ).order_by('id').values_list('id', flat=True).distinct()
+        )
 
     def find_by_email(self, email: str) -> Maybe[User]:
         lowercase_email = lower_email(email)

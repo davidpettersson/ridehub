@@ -5,7 +5,10 @@ from django.urls import path, include
 from django.views.generic import RedirectView
 from markdownx.views import ImageUploadView, MarkdownifyView
 
+from web.views.admin_login import admin_login
+
 urlpatterns = [
+    path('admin/login/', admin_login),
     path('admin/', admin.site.urls),
     path('accounts/login/', RedirectView.as_view(pattern_name='login_form'), name='account_login'),
     path('accounts/inactive/', login_error, name='account_inactive'),

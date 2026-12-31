@@ -99,6 +99,30 @@ even if staff have edited the email on the registration, and it only signs the u
 in when the two addresses match. This nudges returning members to sign in rather than registering
 anonymously.
 
+## Rate Limits
+
+Sign-in and registration are limited to stop email flooding, bulk fake registrations
+and password guessing. The limits live in `backoffice/services/rate_limit_service.py`.
+
+| Action | Per network address | Per email address or account |
+| --- | --- | --- |
+| Request a login link | 50 per 15 minutes | 5 per 15 minutes |
+| Register for an event while signed out | 100 per hour | 10 per hour |
+| Password sign-in at `/admin/login/` | 10 per 15 minutes | 50 per hour |
+
+- Only valid form submissions count for login links and registrations, so typing mistakes don't use up attempts
+- Signed-in users can register without limits
+- The answer is the same whether or not an account exists
+- The login link window matches `SESAME_MAX_AGE`, so someone who hits the email limit
+  still has a working link. Keep the two in step
+- Admin password tries count against the account, whether the username or the email address is typed
+- An admin who is locked out of password sign-in can still request a login link at `/login/`. This needs
+  an all-lowercase email address on the account
+- Counters are kept in Redis, with addresses and emails hashed. If Redis is unavailable, requests are allowed
+- The network address is the last entry in `X-Forwarded-For`, which the Heroku router adds. Putting a proxy
+  or CDN in front of the site would make all visitors share one address, so update
+  `RequestService.fetch_trusted_address` first
+
 ## User Lifecycle
 
 ### Account Creation

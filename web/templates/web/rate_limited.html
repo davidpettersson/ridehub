@@ -1,0 +1,17 @@
+{% extends 'web/_base_bootstrap.html' %}
+{% block title %}Please wait a moment{% endblock %}
+{% block content %}
+<div class="mx-auto text-center px-3 py-4" style="max-width: 26rem;">
+    <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-warning bg-opacity-10 text-warning mb-3" style="width: 4.5rem; height: 4.5rem;">
+        <i class="bi bi-hourglass-split fs-2"></i>
+    </div>
+    <h1 class="fs-3 fw-bold mb-3">Please wait a moment</h1>
+    <p class="mb-3">
+        We've had too many tries in a short time. You can try again in {{ minutes }} minute{{ minutes|pluralize }}.
+    </p>
+    <hr class="my-4">
+    <p class="small text-muted mb-0">
+        Waiting for an email from us? Check your inbox and spam folder. The most recent one should still work.
+    </p>
+</div>
+{% endblock %}

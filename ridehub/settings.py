@@ -10,6 +10,7 @@ from sentry_sdk.integrations.celery import CeleryIntegration
 
 from ridehub.database_config import heroku_database
 from ridehub.redaction import redact
+from ridehub.redis_url import cache_redis_url
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -269,10 +270,34 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 
+
+def _rate_limits_cache() -> dict:
+    if 'test' in sys.argv or 'behave' in sys.argv:
+        return {'BACKEND': 'django.core.cache.backends.dummy.DummyCache'}
+
+    if not os.environ.get('REDIS_URL'):
+        return {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'rate_limits',
+        }
+
+    return {
+        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+        'LOCATION': cache_redis_url(),
+        'KEY_PREFIX': 'rate_limits',
+        'OPTIONS': {
+            'socket_connect_timeout': 1,
+            'socket_timeout': 1,
+            'health_check_interval': 30,
+        },
+    }
+
+
 CACHES = {
     'default': {
         'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
     },
+    'rate_limits': _rate_limits_cache(),
 }
 
 REGISTRATION_ALERT_EMAILS = [
