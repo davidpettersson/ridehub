@@ -11,4 +11,6 @@ Production uses PostgreSQL, while development uses SQLite. CI runs the whole sui
   TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/ridehub uv run python manage.py test
   ```
 
+- Set it for one command at a time, as above. Other commands, such as `runserver` and `migrate`, would use that
+  database too.
 - Don't give records fixed ids in tests. PostgreSQL's own numbering can reach the same id later in the run.
