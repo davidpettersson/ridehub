@@ -102,6 +102,24 @@ class SimultaneousChangesTests(TransactionTestCase):
                     results, [RegistrationResult.CONFIRMED] + [RegistrationResult.DUPLICATE] * 2)
                 self.assertEqual(event.registration_set.count(), 1)
 
+    def test_a_new_rider_who_submits_twice_gets_one_account(self):
+        for number in range(ROUNDS):
+            with self.subTest(round=number):
+                # Arrange
+                event = self._create_event()
+                user_detail = UserDetail(
+                    first_name='New', last_name='Rider', email=f'new{number}@example.com', phone='+16135550100')
+
+                # Act
+                results = self._run_together(*[
+                    lambda: RegistrationService().register(user_detail, self._detail(), event)] * 3)
+
+                # Assert
+                self.assertCountEqual(
+                    results, [RegistrationResult.VERIFICATION_REQUIRED] + [RegistrationResult.DUPLICATE] * 2)
+                self.assertEqual(User.objects.filter(email=user_detail.email).count(), 1)
+                self.assertEqual(event.registration_set.count(), 1)
+
     def test_a_withdrawal_wins_from_a_simultaneous_edit(self):
         for number in range(ROUNDS):
             with self.subTest(round=number):

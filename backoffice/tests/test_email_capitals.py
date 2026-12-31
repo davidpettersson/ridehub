@@ -1,5 +1,6 @@
 from datetime import timedelta
 from importlib import import_module
+from unittest.mock import patch
 
 from django.apps import apps
 from django.contrib.auth.models import User
@@ -11,6 +12,7 @@ from returns.maybe import Nothing
 from waffle.testutils import override_flag
 
 from backoffice.models import Event, Program, Registration, UserMembershipNumber
+from backoffice.services.membership_service import MembershipService
 from backoffice.services.user_service import UserDetail, UserService
 
 migration = import_module('backoffice.migrations.0099_lowercase_user_emails')
@@ -108,6 +110,33 @@ class FindAccountTests(TestCase):
                 self.assertTrue(created.username.startswith(f'{User.normalize_username(email)}-'))
                 self.assertEqual(again, created)
                 self.assertEqual(User.objects.get(pk=existing.pk).first_name, '')
+
+    def test_a_simultaneous_sign_up_uses_the_account_that_was_just_created(self):
+        first = UserDetail(first_name='First', last_name='Rider', email='new@example.com', phone='+16135550100')
+        second = UserDetail(first_name='Second', last_name='Rider', email='new@example.com', phone='+16135550199')
+        find = UserService.find_by_email
+
+        for update_existing, expected in ((False, 'First'), (True, 'Second')):
+            with self.subTest(update_existing=update_existing):
+                # Arrange
+                User.objects.all().delete()
+                lookups = []
+
+                def find_then_sign_up_elsewhere(service, email):
+                    found = find(service, email)
+                    lookups.append(email)
+                    if len(lookups) == 1:
+                        UserService().find_by_email_or_create(first)
+                    return found
+
+                # Act
+                with patch.object(UserService, 'find_by_email', find_then_sign_up_elsewhere):
+                    user = self.service.find_by_email_or_create(second, update_existing=update_existing)
+
+                # Assert
+                self.assertEqual(User.objects.get(), user)
+                self.assertEqual(User.objects.get().first_name, expected)
+                self.assertFalse(User.objects.get().has_usable_password())
 
     def test_look_alike_and_wildcard_characters_do_not_match(self):
         # Arrange
@@ -265,6 +294,7 @@ class RiderWithCapitalsTests(TestCase):
         # Arrange
         Event.objects.update(requires_membership=True)
         second = create_account('second', 'rae@example.com')
+        MembershipService().save_membership_number(second, '99999')
         self.client.force_login(self.rider)
 
         # Act
@@ -274,8 +304,9 @@ class RiderWithCapitalsTests(TestCase):
 
         # Assert
         self.assertEqual(Registration.objects.get().user, self.rider)
-        self.assertEqual(UserMembershipNumber.objects.get().user, self.rider)
-        self.assertFalse(UserMembershipNumber.objects.filter(user=second).exists())
+        self.assertEqual(
+            dict(UserMembershipNumber.objects.values_list('user', 'number')),
+            {self.rider.pk: '12345', second.pk: '99999'})
 
     def test_a_signed_out_rider_gets_the_verification_email_on_their_own_account(self):
         # Act

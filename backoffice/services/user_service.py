@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from secrets import token_hex
 
 from django.contrib.auth.models import User
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from returns.maybe import Maybe, Some, Nothing
 
@@ -76,10 +77,16 @@ class UserService(object):
             user.profile.emergency_contact_phone = user_detail.emergency_contact_phone
         user.profile.save()
 
-    def _choose_username(self, email: str) -> str:
-        if User.objects.filter(username=User.normalize_username(email)).exists():
-            return f'{email}-{token_hex(4)}'
-        return email
+    def _find_or_create_account(self, email: str) -> tuple[User, bool]:
+        try:
+            with transaction.atomic():
+                return User.objects.create_user(username=email, email=email), True
+        except IntegrityError:
+            match self.find_by_email(email):
+                case Some(user):
+                    return user, False
+                case _:
+                    return User.objects.create_user(username=f'{email}-{token_hex(4)}', email=email), True
 
     def find_by_email_or_create(self, user_detail: UserDetail, update_existing: bool = False,
                                 own_account: User | None = None) -> User:
@@ -96,10 +103,7 @@ class UserService(object):
                     self._apply_user_detail(user, user_detail)
                 return user
             case _:
-                user = User.objects.create_user(
-                    username=self._choose_username(lowercase_email),
-                    email=lowercase_email,
-                )
-                user.set_unusable_password()
-                self._apply_user_detail(user, user_detail)
+                user, created = self._find_or_create_account(lowercase_email)
+                if created or update_existing:
+                    self._apply_user_detail(user, user_detail)
                 return user
