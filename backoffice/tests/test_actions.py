@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -733,9 +734,25 @@ class EventNotificationAdminTests(BaseNotificationActionTestCase):
         # Arrange
         event = self._create_event(1)
 
+        for error in (ValueError('changed'), ValidationError('invalid')):
+            with self.subTest(error=error):
+                # Act
+                with patch.object(EventService, 'reschedule_event', side_effect=error):
+                    response = self._reschedule(event, days=5)
+
+                # Assert
+                self.assertContains(response, 'was changed by someone else at the same time')
+
+    def test_notified_registration_can_still_be_deleted(self):
+        # Arrange
+        event = self._create_event(1)
+        self._cancel(event)
+        registration = event.registration_set.get()
+
         # Act
-        with patch.object(EventService, 'reschedule_event', side_effect=ValueError):
-            response = self._reschedule(event, days=5)
+        response = self.client.post(
+            reverse('admin:backoffice_registration_delete', args=[registration.pk]), {'post': 'yes'})
 
         # Assert
-        self.assertContains(response, 'was changed by someone else at the same time')
+        self.assertRedirects(response, reverse('admin:backoffice_registration_changelist'))
+        self.assertFalse(Registration.objects.filter(pk=registration.pk).exists())

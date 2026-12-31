@@ -384,17 +384,84 @@ class LastKnownStartTests(BaseEventNotificationTestCase):
         # Assert
         self.assertNotIn('Originally scheduled for', mail.outbox[0].body)
 
-    def test_moving_back_to_the_date_the_rider_knew_needs_no_email(self):
+    def test_moving_back_is_always_announced_because_a_failed_email_may_have_arrived(self):
+        for notify_registrants in (True, False):
+            with self.subTest(notify_registrants=notify_registrants):
+                # Arrange
+                mail.outbox.clear()
+                self.event = self._create_event()
+                self._create_registration(1)
+                self._reschedule_without_reaching('rider1@example.com', days=7)
+                self._make_due()
+
+                # Act
+                count = self._reschedule(days=2, notify_registrants=notify_registrants)
+
+                # Assert
+                self.assertEqual(count, 1)
+                self.assertEqual(len(mail.outbox), 1)
+                for body in (mail.outbox[0].body, mail.outbox[0].alternatives[0][0]):
+                    self.assertIn('The event is back at its original time.', body)
+                    self.assertNotIn('Previously:', body)
+                    self.assertIn(self._date(self.event.starts_at), body)
+
+    def test_cancelling_after_moving_back_still_notifies(self):
         # Arrange
         self._create_registration(1)
         self._reschedule_without_reaching('rider1@example.com', days=7)
+        with patch('backoffice.tasks.deliver_event_notifications.delay'):
+            self._reschedule(days=2, notify_registrants=False)
 
         # Act
-        count = self._reschedule(days=2)
+        count = self._cancel()
 
         # Assert
-        self.assertEqual(count, 0)
-        self.assertEqual(mail.outbox, [])
+        self.assertEqual(count, 1)
+        self.assertEqual([message.subject for message in mail.outbox], ['[OBC] RIDE CANCELLED Sunday Ride'])
+
+    def test_moved_registration_does_not_inherit_dates_of_the_other_event(self):
+        # Arrange
+        registration = self._create_registration(1)
+        self._reschedule_without_reaching('rider1@example.com', days=7)
+        other_event = Event.objects.create(
+            program=self.program, name='Other Ride', starts_at=self.now + timedelta(days=4),
+            registration_closes_at=self.now + timedelta(days=4))
+        Registration.objects.filter(pk=registration.pk).update(event=other_event)
+        self.event = other_event
+
+        # Act
+        self._reschedule(days=9)
+
+        # Assert
+        self.assertIn(f'Previously: {self._date(self.now + timedelta(days=4))}', mail.outbox[0].body)
+
+    def test_html_email_mentions_the_date_the_rider_knew(self):
+        # Arrange
+        self._create_registration(1)
+        original = self.event.starts_at
+        self._reschedule_without_reaching('rider1@example.com', days=7)
+
+        # Act
+        self._reschedule(days=9)
+
+        # Assert
+        self.assertIn(f'<strong>Previously:</strong> {self._date(original)}', mail.outbox[0].alternatives[0][0])
+
+
+class CountUnsentTests(BaseEventNotificationTestCase):
+    def test_counts_only_riders_who_will_still_be_emailed(self):
+        # Arrange
+        waiting, given_up, withdrawn, sent = [self._create_registration(number) for number in range(4)]
+        for registration in (waiting, given_up, withdrawn, sent):
+            EventNotification.objects.create(
+                event=self.event, registration=registration, kind=EventNotification.Kind.CANCELLED)
+        given_up.event_notifications.update(attempts=EventNotification.MAX_ATTEMPTS)
+        sent.event_notifications.update(sent_at=self.now)
+        withdrawn.withdraw()
+        withdrawn.save()
+
+        # Act & Assert
+        self.assertEqual(self.service.count_unsent(self.event), 1)
 
 
 class RescheduleRaceTests(BaseEventNotificationTestCase):

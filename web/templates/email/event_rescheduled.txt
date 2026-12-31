@@ -3,7 +3,7 @@ EVENT RESCHEDULED: {{ event.name }}
 The following event has been rescheduled:
 
 Event: {{ event.name }}
-{% with previous=previous_starts_at|default:event.previous_starts_at %}Previously: {{ previous|date:"l, F j, Y" }} at {{ previous|date:"g:i A" }}{% endwith %}
+{% with previous=previous_starts_at|default:event.previous_starts_at %}{% if previous == event.starts_at %}The event is back at its original time.{% else %}Previously: {{ previous|date:"l, F j, Y" }} at {{ previous|date:"g:i A" }}{% endif %}{% endwith %}
 Now: {{ event.starts_at|date:"l, F j, Y" }} at {{ event.starts_at|date:"g:i A" }}
 {% if event.ends_at %}Ends: {{ event.ends_at|date:"l, F j, Y" }} at {{ event.ends_at|date:"g:i A" }}{% endif %}
 {% if event.location %}Location: {{ event.location }}{% endif %}

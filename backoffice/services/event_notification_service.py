@@ -23,20 +23,15 @@ class EventNotificationService:
     def create_notifications(self, event: Event, kind: str) -> int:
         with transaction.atomic():
             last_known_starts = self._replace_unsent(event)
-            notifications = []
-
-            for registration in event.registration_set.filter(state=Registration.STATE_CONFIRMED):
-                last_known_start = last_known_starts.get(registration.id) or event.previous_starts_at
-                if kind == EventNotification.Kind.RESCHEDULED and last_known_start == event.starts_at:
-                    continue
-                notifications.append(EventNotification(
+            notifications = EventNotification.objects.bulk_create([
+                EventNotification(
                     event=event,
                     registration=registration,
                     kind=kind,
-                    previous_starts_at=last_known_start,
-                ))
-
-            EventNotification.objects.bulk_create(notifications)
+                    previous_starts_at=last_known_starts.get(registration.id) or event.previous_starts_at,
+                )
+                for registration in event.registration_set.filter(state=Registration.STATE_CONFIRMED)
+            ])
 
         return len(notifications)
 

@@ -1127,7 +1127,7 @@ class EventNotification(models.Model):
     previous_starts_at = models.DateTimeField(
         null=True,
         blank=True,
-        help_text='The start time the rider last knew about, if the event has moved since.'
+        help_text='The start time before the first move the rider has not been told about.'
     )
 
     created_at = models.DateTimeField(

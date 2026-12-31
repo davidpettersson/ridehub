@@ -12,7 +12,7 @@
 
     <div class="event-details">
         <p><strong>Event:</strong> {{ event.name }}</p>
-        {% with previous=previous_starts_at|default:event.previous_starts_at %}<p><strong>Previously:</strong> {{ previous|date:"l, F j, Y" }} at {{ previous|date:"g:i A" }}</p>{% endwith %}
+        {% with previous=previous_starts_at|default:event.previous_starts_at %}{% if previous == event.starts_at %}<p>The event is back at its original time.</p>{% else %}<p><strong>Previously:</strong> {{ previous|date:"l, F j, Y" }} at {{ previous|date:"g:i A" }}</p>{% endif %}{% endwith %}
         <p><strong>Now:</strong> {{ event.starts_at|date:"l, F j, Y" }} at {{ event.starts_at|date:"g:i A" }}</p>
         {% if event.ends_at %}
         <p><strong>Ends:</strong> {{ event.ends_at|date:"l, F j, Y" }} at {{ event.ends_at|date:"g:i A" }}</p>

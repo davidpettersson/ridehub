@@ -191,6 +191,10 @@ class RegistrationAdmin(AuditedAdminMixin, admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
+    def get_deleted_objects(self, objs, request):
+        to_delete, model_count, perms_needed, protected = super().get_deleted_objects(objs, request)
+        return to_delete, model_count, perms_needed - {EventNotification._meta.verbose_name}, protected
+
     @admin.display(ordering='user__username')
     def username(self, obj):
         return obj.user
@@ -228,7 +232,7 @@ class RegistrationSnapshotAdmin(admin.ModelAdmin):
 class EventNotificationAdmin(admin.ModelAdmin):
     list_display = ('created_at', 'event', 'registration', 'kind', 'sent_at', 'attempts', 'next_attempt_at')
     list_filter = (('sent_at', admin.EmptyFieldListFilter), 'kind', 'created_at')
-    list_select_related = ('event', 'registration')
+    list_select_related = ('event', 'registration__event')
     search_fields = ('event__name', 'registration__email')
     ordering = ('-created_at',)
 

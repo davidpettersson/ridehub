@@ -38,7 +38,7 @@ class Migration(migrations.Migration):
                     "previous_starts_at",
                     models.DateTimeField(
                         blank=True,
-                        help_text="The start time the rider last knew about, if the event has moved since.",
+                        help_text="The start time before the first move the rider has not been told about.",
                         null=True,
                     ),
                 ),
