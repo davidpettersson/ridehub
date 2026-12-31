@@ -9,7 +9,7 @@ from sentry_sdk.integrations.django import DjangoIntegration
 from sentry_sdk.integrations.celery import CeleryIntegration
 
 from ridehub.database_config import heroku_database
-from ridehub.redaction import redact
+from ridehub.redaction import SENSITIVE_QUERY_PARAMS, redact
 from ridehub.redis_url import cache_redis_url
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -184,8 +184,6 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 SENTRY_DSN = os.environ.get('SENTRY_DSN', None)
 
-SENTRY_SCRUB_QUERY_PARAMS = ('token', 'sesame', 'search')
-
 
 def _sentry_traces_sample_rate() -> float:
     try:
@@ -205,11 +203,11 @@ def _scrub_sentry_event(event, hint):
         return event
 
     query = request.get('query_string') or ''
-    if any(param in query for param in SENTRY_SCRUB_QUERY_PARAMS):
+    if any(param in query for param in SENSITIVE_QUERY_PARAMS):
         request['query_string'] = '[Filtered]'
 
     url = request.get('url') or ''
-    if '?' in url and any(param in url for param in SENTRY_SCRUB_QUERY_PARAMS):
+    if '?' in url and any(param in url for param in SENSITIVE_QUERY_PARAMS):
         request['url'] = url.split('?', 1)[0]
 
     headers = request.get('headers')
