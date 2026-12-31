@@ -8,7 +8,7 @@ from celery.schedules import crontab
 from sentry_sdk.integrations.django import DjangoIntegration
 from sentry_sdk.integrations.celery import CeleryIntegration
 
-from ridehub.database_config import heroku_database
+from ridehub.database_config import heroku_database, testing_database
 from ridehub.redaction import SENSITIVE_QUERY_PARAMS, redact
 from ridehub.redis_url import cache_redis_url
 
@@ -147,6 +147,10 @@ WSGI_APPLICATION = 'ridehub.wsgi.application'
 if IS_HEROKU_APP:
     DATABASES = {
         "default": heroku_database(),
+    }
+elif os.environ.get("TEST_DATABASE_URL"):
+    DATABASES = {
+        "default": testing_database(),
     }
 else:
     DATABASES = {

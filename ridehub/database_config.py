@@ -27,3 +27,7 @@ def heroku_database() -> dict:
         }
 
     return database
+
+
+def testing_database() -> dict:
+    return dj_database_url.config(env='TEST_DATABASE_URL')
