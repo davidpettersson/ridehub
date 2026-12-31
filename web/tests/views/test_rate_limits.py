@@ -75,14 +75,14 @@ class LoginLinkRateLimitTests(BaseRateLimitTestCase):
 
     def test_address_is_limited_across_many_emails(self):
         # Act
-        responses = self._post_many(self.url, [{'email': f'rider{number}@example.com'} for number in range(21)])
+        responses = self._post_many(self.url, [{'email': f'rider{number}@example.com'} for number in range(51)])
 
         # Assert
-        self.assertEqual([response.status_code for response in responses], [200] * 20 + [429])
+        self.assertEqual([response.status_code for response in responses], [200] * 50 + [429])
 
     def test_address_limit_cannot_be_avoided_with_a_forged_header(self):
         # Arrange
-        for number in range(20):
+        for number in range(50):
             self._post_many(self.url, [{'email': f'rider{number}@example.com'}],
                             forwarded_for=f'198.51.100.{number}, 203.0.113.1')
 
@@ -95,7 +95,7 @@ class LoginLinkRateLimitTests(BaseRateLimitTestCase):
 
     def test_invalid_submissions_do_not_count(self):
         # Arrange
-        self._post_many(self.url, [{'email': 'not-an-email'}] * 25)
+        self._post_many(self.url, [{'email': 'not-an-email'}] * 55)
 
         # Act
         response = self._post_many(self.url, [{'email': 'rider@example.com'}])[0]
