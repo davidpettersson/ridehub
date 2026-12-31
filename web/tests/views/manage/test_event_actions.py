@@ -2,6 +2,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.core import mail
+from django.core.exceptions import ValidationError
 from django.urls import reverse
 from django.utils import timezone
 from django_fsm import TransitionNotAllowed
@@ -17,7 +18,7 @@ QUEUE = 'backoffice.tasks.deliver_event_notifications.delay'
 class BaseEventActionTestCase(BaseManageTestCase):
     def setUp(self):
         super().setUp()
-        self.event = self._create_event()
+        self.event = self._create_event(ends_at=self.now + timedelta(days=3, hours=2))
 
     def _url(self, action):
         return reverse(f'manage:event_{action}', args=[self.event.id])
@@ -65,7 +66,7 @@ class EventStateTests(BaseEventActionTestCase):
                 self._assert_unchanged()
 
     def test_other_states_are_refused(self):
-        for state in ('', 'cancelled', 'archived', 'nonsense', 'live'):
+        for state in ('', 'cancelled', 'archived', 'nonsense'):
             with self.subTest(state=state):
                 # Act
                 response = self._post('state', state=state)
@@ -74,10 +75,37 @@ class EventStateTests(BaseEventActionTestCase):
                 self.assertContains(response, 'alert-danger')
                 self._assert_unchanged()
 
-    def test_needs_a_post(self):
-        # Act & Assert
-        self.assertEqual(self.client.get(self._url('state')).status_code, 405)
-        self.assertEqual(self.client.get(self._url('notifications_retry')).status_code, 405)
+    def test_opening_the_address_of_a_button_changes_nothing(self):
+        for action in ('state', 'notifications_retry'):
+            with self.subTest(action=action):
+                # Act
+                response = self.client.get(self._url(action), {'state': 'draft'})
+
+                # Assert
+                self.assertRedirects(response, self._url('detail'))
+                self._assert_unchanged()
+
+    def test_repeating_a_change_is_not_an_error(self):
+        # Arrange
+        self._post('state', state='draft')
+
+        # Act
+        response = self._post('state', state='draft')
+
+        # Assert
+        self.assertContains(response, 'The event is a draft again.')
+        self.assertEqual(AuditEvent.objects.count(), 1)
+
+    def test_draft_page_says_who_can_see_it(self):
+        # Arrange
+        self._create_registration(self.event, state=Registration.STATE_UNVERIFIED)
+
+        # Act
+        response = self._post('state', state='draft')
+
+        # Assert
+        self.assertContains(response, 'anyone with the link can see it')
+        self.assertContains(response, '1 rider still needs to verify')
 
     def test_page_offers_only_what_is_possible(self):
         cases = [
@@ -166,8 +194,25 @@ class CancelEventTests(BaseEventActionTestCase):
         response = self._post('cancel', reason='Snow')
 
         # Assert
-        self.assertContains(response, 'Only published events can be cancelled.')
+        self.assertContains(response, 'The event is cancelled.')
         self.assertEqual(len(mail.outbox), 1)
+
+    def test_page_warns_about_events_that_already_took_place(self):
+        # Arrange
+        self.event = self._create_event(days=-3)
+        self._create_registration(self.event)
+
+        # Act & Assert
+        self.assertContains(self.client.get(self._url('cancel')), 'This event already took place.')
+
+    def test_page_says_when_nobody_will_be_emailed(self):
+        # Act
+        response = self.client.get(self._url('cancel'))
+
+        # Assert
+        self.assertContains(response, 'nobody will be emailed')
+        self.assertContains(response, '<form method="post"')
+        self.assertNotContains(response, 'already took place')
 
     def test_losing_a_race_shows_a_message(self):
         # Act
@@ -190,8 +235,26 @@ class RescheduleEventTests(BaseEventActionTestCase):
         response = self.client.get(self._url('reschedule'))
 
         # Assert
-        self.assertContains(
-            response, f'value="{timezone.localtime(self.event.starts_at).strftime("%Y-%m-%dT%H:%M")}"')
+        for field in ('starts_at', 'ends_at', 'registration_closes_at'):
+            with self.subTest(field=field):
+                moment = timezone.localtime(getattr(self.event, field)).strftime('%Y-%m-%dT%H:%M')
+                self.assertContains(response, f'name="{field}" value="{moment}"')
+
+    def test_every_field_is_saved(self):
+        # Arrange
+        starts_at = self.now + timedelta(days=8)
+        moments = {
+            'starts_at': starts_at, 'ends_at': starts_at + timedelta(hours=3),
+            'registration_closes_at': starts_at - timedelta(hours=5)}
+
+        # Act
+        self._post('reschedule', **self._data(
+            **{field: moment.strftime('%Y-%m-%dT%H:%M') for field, moment in moments.items()}))
+
+        # Assert
+        stored = self._stored()
+        self.assertEqual({field: getattr(stored, field) for field in moments}, moments)
+        self.assertEqual(stored.reschedule_reason, 'Flooded path')
 
     def test_moves_the_event_and_tells_riders(self):
         # Arrange
@@ -241,6 +304,9 @@ class RescheduleEventTests(BaseEventActionTestCase):
             (self._data(days=3), 'must differ from the current start time'),
             (self._data(starts_at='soon'), 'Enter a valid date/time.'),
             (self._data(reschedule_reason=''), 'This field is required.'),
+            (self._data(reschedule_reason='x' * 2001), 'at most 2000 characters'),
+            (self._data(starts_at='9999-12-31T23:59'), 'no more than five years from now'),
+            (self._data(ends_at='9999-12-31T23:59'), 'no more than five years from now'),
         ]
         for data, message in cases:
             with self.subTest(message=message):
@@ -263,12 +329,10 @@ class RescheduleEventTests(BaseEventActionTestCase):
         self._assert_unchanged()
 
     def test_losing_a_race_shows_a_message(self):
-        # Act
-        with patch.object(EventService, 'reschedule_event', side_effect=ValueError):
-            response = self._post('reschedule', **self._data())
-
-        # Assert
-        self.assertContains(response, 'This event was already changed.')
+        for error in (ValueError, ValidationError('Changed')):
+            with self.subTest(error=error), patch.object(EventService, 'reschedule_event', side_effect=error):
+                # Act & Assert
+                self.assertContains(self._post('reschedule', **self._data()), 'This event was already changed.')
 
 
 class DuplicateEventTests(BaseEventActionTestCase):
@@ -356,6 +420,14 @@ class ArchiveEventTests(BaseEventActionTestCase):
         self.assertContains(response, 'must be cancelled before they are archived')
         self._assert_unchanged()
 
+    def test_losing_a_race_shows_a_message(self):
+        # Act
+        with patch.object(EventService, 'archive_event', side_effect=TransitionNotAllowed):
+            response = self._post('archive', reason='Oops')
+
+        # Assert
+        self.assertContains(response, 'This event was already changed.')
+
     def test_archived_event_has_no_actions(self):
         # Arrange
         self.event = self._create_event(state=Event.STATE_ARCHIVED)
@@ -387,6 +459,17 @@ class RetryNotificationsTests(BaseEventActionTestCase):
         self.assertContains(response, '1 could not be reached.')
         self.assertNotContains(response, 'Number1')
 
+    def test_riders_who_could_not_be_reached_can_be_retried(self):
+        # Arrange
+        EventNotification.objects.filter(sent_at__isnull=True).update(attempts=EventNotification.MAX_ATTEMPTS)
+
+        # Act & Assert
+        self.assertContains(self._detail(), 'Try again now')
+
+    def test_archive_page_warns_about_riders_who_were_not_told(self):
+        # Act & Assert
+        self.assertContains(self.client.get(self._url('archive')), "2 riders have not been told")
+
     def test_retry_reaches_the_rest(self):
         # Act
         response = self._post('notifications_retry')
@@ -406,7 +489,7 @@ class RetryNotificationsTests(BaseEventActionTestCase):
         response = self._post('notifications_retry')
 
         # Assert
-        self.assertContains(response, 'There were no riders to notify.')
+        self.assertContains(response, 'Nobody is left to email')
         self.assertEqual(mail.outbox, [])
 
 

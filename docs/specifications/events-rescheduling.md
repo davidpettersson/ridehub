@@ -2,7 +2,7 @@
 
 ## Summary
 
-Rescheduling of events happens in the admin. It is meant for the case where an event keeps its identity and its
+Rescheduling of events happens in the management pages (`/manage`) or in the admin. It is meant for the case where an event keeps its identity and its
 registrations, but moves to a different time. A ride admin who has to push Sunday's ride out by a week because of
 thunderstorms should not have to cancel the event and duplicate it, which would lose every registration and force
 riders to sign up again.
@@ -40,7 +40,8 @@ The last four rules are the ordinary event validation rules; rescheduling reuses
 
 Flow:
 
- - The ride admin uses the checkbox to select exactly one event and chooses the reschedule action.
+ - The ride admin opens the event in the management pages and chooses Reschedule. In the admin, they use the
+   checkbox to select exactly one event and choose the reschedule action.
  - A confirmation page is shown with the current schedule, and fields for the new start time, new end time, new
    registration close time, the reason, and a checkbox to notify registrants.
  - The new schedule fields are pre-filled with the event's current values.

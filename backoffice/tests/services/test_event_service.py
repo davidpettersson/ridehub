@@ -1208,6 +1208,27 @@ class EventStateChangeTests(TestCase):
                 # Act & Assert
                 self.service.change_state(self.event, state, self.user)
 
+    def test_event_cancelled_after_it_was_loaded_stays_cancelled(self):
+        # Arrange
+        outdated = Event.objects.get(pk=self.event.pk)
+        self.service.cancel_event(self.event, 'Snow', self.user)
+
+        # Act & Assert
+        with self.assertRaises(TransitionNotAllowed):
+            self.service.change_state(outdated, Event.STATE_DRAFT, self.user)
+        self.assertEqual(Event.objects.get(pk=self.event.pk).state, Event.STATE_CANCELLED)
+
+    def test_archiving_an_outdated_copy_keeps_the_cancellation(self):
+        # Arrange
+        outdated = Event.objects.get(pk=self.event.pk)
+        self.service.cancel_event(self.event, 'Snow', self.user)
+
+        # Act
+        self.service.archive_event(outdated, 'Entered twice', self.user)
+
+        # Assert
+        self.assertEqual(Event.objects.get(pk=self.event.pk).cancellation_reason, 'Snow')
+
     def test_change_state_checks_registrations_made_after_the_event_was_loaded(self):
         # Arrange
         self.assertEqual(self.event.registration_count, 0)

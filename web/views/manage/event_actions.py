@@ -3,7 +3,6 @@ from django.core.exceptions import ValidationError
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_POST
 from django_fsm import TransitionNotAllowed
 
 from backoffice.models import Event
@@ -11,13 +10,13 @@ from backoffice.services.event_management_service import EventManagementService
 from backoffice.services.event_notification_service import EventNotificationService, describe_notifications
 from backoffice.services.event_service import EventService
 from web.manage_forms import ArchiveEventForm, CancelEventForm, DuplicateEventForm, RescheduleEventForm
-from web.views.manage.access import management_page
+from web.views.manage.access import event_button, management_page
 from web.views.manage.events import get_managed_event
 
 STATE_MESSAGES = {
     Event.STATE_LIVE: 'The event is published.',
     Event.STATE_ANNOUNCED: 'The event is announced. Riders can see it but not register.',
-    Event.STATE_DRAFT: 'The event is a draft again. Only administrators can see it.',
+    Event.STATE_DRAFT: 'The event is a draft again. It is no longer listed, but anyone with the link can still see it.',
 }
 
 
@@ -26,19 +25,27 @@ def _refuse(request: HttpRequest, event: Event, message: str) -> HttpResponse:
     return redirect('manage:event_detail', event_id=event.id)
 
 
+def _confirm(request: HttpRequest, event: Event, message: str) -> HttpResponse:
+    messages.success(request, message)
+    return redirect('manage:event_detail', event_id=event.id)
+
+
 def _render_form(request: HttpRequest, event: Event, form, template: str) -> HttpResponse:
     return render(request, f'web/manage/events/{template}.html', {
         'event': event,
         'form': form,
         'registration_counts': EventManagementService().count_registrations(event),
+        'notifications': EventNotificationService().summarize(event),
+        'is_over': event.starts_at < timezone.now(),
     })
 
 
-@management_page
-@require_POST
+@event_button
 def event_state(request: HttpRequest, event_id: int) -> HttpResponse:
     event = get_managed_event(event_id)
     state = request.POST.get('state', '')
+    if state in STATE_MESSAGES and state == event.state:
+        return _confirm(request, event, STATE_MESSAGES[state])
 
     try:
         EventService().change_state(event, state, request.user)
@@ -47,13 +54,14 @@ def event_state(request: HttpRequest, event_id: int) -> HttpResponse:
             request, event,
             "The event couldn't be changed. Events with registered riders have to stay published or be cancelled.")
 
-    messages.success(request, STATE_MESSAGES[state])
-    return redirect('manage:event_detail', event_id=event.id)
+    return _confirm(request, event, STATE_MESSAGES[state])
 
 
 @management_page
 def event_cancel(request: HttpRequest, event_id: int) -> HttpResponse:
     event = get_managed_event(event_id)
+    if event.cancelled:
+        return _confirm(request, event, 'The event is cancelled.')
     if not EventManagementService().fetch_actions(event).cancel:
         return _refuse(request, event, 'Only published events can be cancelled.')
 
@@ -145,10 +153,10 @@ def event_archive(request: HttpRequest, event_id: int) -> HttpResponse:
     return redirect('manage:event_list')
 
 
-@management_page
-@require_POST
+@event_button
 def event_notifications_retry(request: HttpRequest, event_id: int) -> HttpResponse:
     event = get_managed_event(event_id)
     count = EventNotificationService().retry_unsent(event)
-    messages.success(request, describe_notifications(count))
+    messages.success(
+        request, describe_notifications(count) if count else 'Nobody is left to email, or the emails are being sent now.')
     return redirect('manage:event_detail', event_id=event.id)

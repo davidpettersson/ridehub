@@ -82,10 +82,13 @@
     <div class="card-body p-4">
         <h2 class="fs-5 fw-medium">Visibility</h2>
         <p>
-            {% if event.state == 'draft' %}Only administrators can see this event.
+            {% if event.state == 'draft' %}This event isn't listed, but anyone with the link can see it.
             {% elif event.state == 'announced' %}Everyone can see this event, but nobody can register yet.
             {% else %}Everyone can see this event{% if event.registration_open %} and register{% endif %}.{% endif %}
         </p>
+        {% if registration_counts.unverified %}
+        <p>{{ registration_counts.unverified }} rider{{ registration_counts.unverified|pluralize }} still need{{ registration_counts.unverified|pluralize:"s," }} to verify their email address, and can only do that while the event is published.</p>
+        {% endif %}
         <form method="post" action="{% url 'manage:event_state' event.id %}" class="d-flex flex-wrap gap-2">
             {% csrf_token %}
             {% if actions.publish %}<button type="submit" name="state" value="live" class="btn btn-primary btn-sm rounded-pill">Publish</button>{% endif %}

@@ -1,5 +1,10 @@
 {% extends 'web/_base_bootstrap.html' %}
 {% block title %}{% block manage_title %}Manage{% endblock %} | RideHub{% endblock %}
+{% block extra_head %}
+{% load static %}
+<script defer src="{% static 'web/manage.js' %}"></script>
+{% block manage_head %}{% endblock %}
+{% endblock %}
 {% block content %}
 <div class="manage-page" hx-boost="false">
     <nav class="manage-nav nav nav-pills flex-nowrap overflow-auto mb-4" aria-label="Manage">

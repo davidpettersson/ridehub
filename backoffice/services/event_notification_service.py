@@ -91,7 +91,7 @@ class EventNotificationService:
         gave_up = Q(attempts__gte=EventNotification.MAX_ATTEMPTS)
 
         summary = NotificationSummary(**event.notifications.aggregate(
-            sent=Count('id', filter=Q(sent_at__isnull=False, created_at__gte=changed_at)),
+            sent=Count('id', filter=Q(sent_at__gte=changed_at)),
             waiting=Count('id', filter=unsent & ~gave_up),
             failed=Count('id', filter=unsent & gave_up),
         ))
@@ -104,8 +104,8 @@ class EventNotificationService:
                 registration__state=Registration.STATE_CONFIRMED,
             )
             retried = EventNotification.objects.filter(
-                id__in=list(notifications.values_list('id', flat=True)),
-                sent_at__isnull=True,
+                id__in=list(
+                    notifications.select_for_update(skip_locked=True, of=('self',)).values_list('id', flat=True)),
             ).update(attempts=0, next_attempt_at=timezone.now())
 
         self.start_delivery(event)

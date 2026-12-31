@@ -79,6 +79,8 @@ class EventQuerySet(models.QuerySet):
 
 
 class Event(models.Model):
+    LATEST_START = timedelta(days=5 * 366)
+
     objects = EventQuerySet.as_manager()
 
     program = models.ForeignKey(
@@ -359,6 +361,14 @@ class Event(models.Model):
 
     def clean(self):
         super().clean()
+
+        latest = timezone.now() + self.LATEST_START
+        for field in ('starts_at', 'ends_at'):
+            moment = getattr(self, field)
+            if moment and moment > latest:
+                raise ValidationError({
+                    field: 'Enter a date no more than five years from now.'
+                })
 
         if self.all_day and not self.ends_at:
             raise ValidationError({

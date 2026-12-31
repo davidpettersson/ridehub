@@ -546,6 +546,21 @@ class NotificationSummaryTests(BaseEventNotificationTestCase):
         # Act & Assert
         self.assertEqual(self.service.summarize(self.event).total, 1)
 
+    def test_counts_riders_told_after_a_later_change_made_without_notifying(self):
+        # Arrange
+        for number in range(3):
+            self._create_registration(number)
+        with patch('backoffice.tasks.deliver_event_notifications.delay'):
+            self._reschedule(days=7)
+            self._reschedule(days=8, notify_registrants=False)
+
+        # Act
+        self.service.deliver_due(self.event.id)
+        summary = self.service.summarize(self.event)
+
+        # Assert
+        self.assertEqual((summary.sent, summary.total), (3, 3))
+
     def test_leaves_out_unsent_emails_to_riders_who_withdrew(self):
         # Arrange
         registration = self._create_registration(1)
