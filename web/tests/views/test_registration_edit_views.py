@@ -472,6 +472,26 @@ class ChangedAccountEmailTests(BaseRegistrationEditViewTestCase):
                 self.assertEqual(response.status_code, 302)
                 self.assertEqual(self._reload().email, email)
 
+    def test_staff_can_change_only_the_capitals_of_the_old_email(self):
+        # Arrange
+        self.client.force_login(self.staff)
+
+        # Act
+        response = self.client.post(self.staff_url, self._staff_data('Rider@example.com'))
+
+        # Assert
+        self.assertEqual(response.status_code, 302)
+
+    def test_an_email_that_was_never_checked_is_checked_on_a_signed_in_registration(self):
+        # Arrange
+        Registration.objects.filter(pk=self.registration.pk).update(authenticated=False)
+        registration = self._reload()
+        registration.authenticated = True
+
+        # Act & Assert
+        with self.assertRaisesMessage(ValidationError, 'Email must match the account email'):
+            registration.full_clean(exclude=['state'])
+
     def test_staff_get_a_message_for_any_other_email(self):
         # Arrange
         self.client.force_login(self.staff)
