@@ -181,7 +181,7 @@ class RemovedRideViewTests(BaseManageTestCase):
         self.assertEqual([ride['name'] for ride in described['rides']], ['Kept Ride'])
         page = self._get('manage:event_detail')
         self.assertContains(page, 'Kept Ride')
-        self.assertNotContains(page, 'Gone Ride')
+        self.assertContains(page, 'Gone Ride (removed)')
 
     def test_distance_ignores_removed_rides(self):
         # Arrange

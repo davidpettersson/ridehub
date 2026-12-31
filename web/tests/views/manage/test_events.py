@@ -357,7 +357,7 @@ class ManageEventDetailTests(BaseManageTestCase):
         self._create_ride(event)
         AuditService().log(self.volunteer, 'created', target=event)
         self._get(event)
-        with self.assertNumQueries(14) as single:
+        with self.assertNumQueries(15) as single:
             self._get(event)
         for number in range(5):
             ride = self._create_ride(event, name=f'Ride {number}')

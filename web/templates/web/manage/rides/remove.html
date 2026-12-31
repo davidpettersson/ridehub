@@ -1,0 +1,19 @@
+{% extends 'web/manage/events/_action.html' %}
+{% block manage_title %}Remove a ride{% endblock %}
+{% block action_title %}Remove {{ ride.name }}{% endblock %}
+{% block action_intro %}
+{% if registration_count %}
+<div class="alert alert-warning">
+    <strong>{{ registration_count }} rider{{ registration_count|pluralize }} chose this ride.</strong>
+    They stay registered for the event with this ride, and they won't be told. Move them to another ride first, or tell them yourself.
+</div>
+{% endif %}
+<p>Riders will no longer see or choose this ride.</p>
+{% endblock %}
+{% block action_form %}
+<form method="post" class="d-flex flex-wrap gap-2">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-danger">Remove the ride</button>
+    <a href="{% url 'manage:event_detail' event.id %}" class="btn btn-outline-secondary">Keep it</a>
+</form>
+{% endblock %}
