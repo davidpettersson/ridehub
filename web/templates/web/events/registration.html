@@ -49,6 +49,10 @@
             <div class="card shadow-sm">
                 <div class="card-body p-4">
 
+                    {% for error in form.non_field_errors %}
+                        <div class="alert alert-danger mb-4">{{ error }}</div>
+                    {% endfor %}
+
                     {% if messages %}
                         <div class="alert alert-success mb-4">
                             {% for message in messages %}

@@ -65,6 +65,17 @@ class RegistrationAlertServiceTests(TestCase):
         self.assertEqual(alerted, 1)
         self.assertEqual(len(mail.outbox), 1)
 
+    def test_ignores_events_that_riders_cannot_confirm_for(self):
+        # Arrange
+        self._create_registration(Registration.STATE_UNVERIFIED, timedelta(hours=2))
+
+        for state in (Event.STATE_CANCELLED, Event.STATE_ARCHIVED, Event.STATE_DRAFT, Event.STATE_ANNOUNCED):
+            with self.subTest(state=state):
+                Event.objects.update(state=state)
+
+                # Act & Assert
+                self.assertEqual(self.service.alert_unconfirmed_registrations(), 0)
+
     def test_ignores_registration_unconfirmed_for_less_than_an_hour(self):
         # Arrange
         self._create_registration(Registration.STATE_UNVERIFIED, timedelta(minutes=30))
