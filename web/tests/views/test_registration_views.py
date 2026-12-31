@@ -1966,6 +1966,15 @@ class VerificationEmailRoundTripTests(TestCase):
         parsed = urlparse(match.group(0))
         return f"{parsed.path}?{parsed.query}"
 
+    def test_registering_and_verifying_logs_no_email_address(self):
+        # Act
+        with self.assertLogs('backoffice', level='INFO') as logs:
+            self.client.post(reverse('registration_create', args=[self.event.id]), self.form_data)
+            self.client.get(self._verification_target())
+
+        # Assert
+        self.assertNotIn('@', ''.join(logs.output))
+
     def test_verification_email_contains_a_followable_link(self):
         # Arrange
         self.client.post(reverse('registration_create', args=[self.event.id]), self.form_data)

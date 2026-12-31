@@ -203,8 +203,8 @@ class RegistrationService:
                 return None, 'not_found'
 
             logger.info(
-                "Expired verification link followed for registration %d (%s, event %s, id=%d); resending",
-                registration.id, registration.email, registration.event.name, registration.event_id,
+                "Expired verification link followed for registration %d (event %s, id=%d); resending",
+                registration.id, registration.event.name, registration.event_id,
             )
             self._send_verification_email(registration)
             return None, 'expired'
@@ -234,8 +234,8 @@ class RegistrationService:
         self._send_confirmation_email(registration)
 
         logger.info(
-            "Verification link confirmed registration %d for %s (event %s, id=%d)",
-            registration.id, registration.email, registration.event.name, registration.event_id,
+            "Verification link confirmed registration %d (event %s, id=%d)",
+            registration.id, registration.event.name, registration.event_id,
         )
 
         return registration, None
@@ -279,7 +279,7 @@ class RegistrationService:
 
         if self.has_completed_registration(user, event):
             logger.info(
-                f"User {user.email} (id={user.id}) attempted to register for event {event.name} (id={event.id}) but already has a completed registration"
+                f"User {user.id} attempted to register for event {event.name} (id={event.id}) but already has a completed registration"
             )
             return RegistrationResult.DUPLICATE
 
@@ -288,13 +288,13 @@ class RegistrationService:
         if pending is not None:
             if self._should_skip_verification(user, acting_user):
                 logger.info(
-                    f"User {user.email} (id={user.id}) signed in and confirmed pending registration {pending.id} for event {event.name} (id={event.id})"
+                    f"User {user.id} signed in and confirmed pending registration {pending.id} for event {event.name} (id={event.id})"
                 )
                 self._adopt_pending_registration(pending, user_detail, registration_detail, request_detail)
                 return RegistrationResult.CONFIRMED
 
             logger.info(
-                f"User {user.email} (id={user.id}) resubmitted while registration {pending.id} for event {event.name} (id={event.id}) awaits verification; resending"
+                f"User {user.id} resubmitted while registration {pending.id} for event {event.name} (id={event.id}) awaits verification; resending"
             )
             self._send_verification_email(pending)
             return RegistrationResult.DUPLICATE
@@ -311,8 +311,8 @@ class RegistrationService:
         registration.save()
         self._send_verification_email(registration)
         logger.info(
-            "Registration %d for %s held for verification (event %s, id=%d); verification email sent",
-            registration.id, registration.email, event.name, event.id,
+            "Registration %d held for verification (event %s, id=%d); verification email sent",
+            registration.id, event.name, event.id,
         )
         return RegistrationResult.VERIFICATION_REQUIRED
 
@@ -477,8 +477,8 @@ class RegistrationService:
         registration.save()
 
         logger.info(
-            "User %s (id=%d) withdrew registration %d from event %s (id=%d)",
-            user.email, user.id, registration.id,
+            "User %d withdrew registration %d from event %s (id=%d)",
+            user.id, registration.id,
             registration.event.name, registration.event.id,
         )
 
@@ -496,8 +496,8 @@ class RegistrationService:
         registration.save()
 
         logger.info(
-            "Staff user %s (id=%d) withdrew registration %d for %s from event %s (id=%d)",
-            staff_user.email, staff_user.id, registration.id, registration.email,
+            "Staff user %d withdrew registration %d from event %s (id=%d)",
+            staff_user.id, registration.id,
             registration.event.name, registration.event.id,
         )
 
@@ -517,8 +517,8 @@ class RegistrationService:
 
         if existing.exists():
             logger.info(
-                "Staff user %s (id=%d) attempted to register %s for event %s (id=%d) but active registration exists",
-                staff_user.email, staff_user.id, user.email, event.name, event.id,
+                "Staff user %d attempted to register user %d for event %s (id=%d) but active registration exists",
+                staff_user.id, user.id, event.name, event.id,
             )
             return None
 
@@ -527,8 +527,8 @@ class RegistrationService:
         registration.save()
 
         logger.info(
-            "Staff user %s (id=%d) registered %s for event %s (id=%d)",
-            staff_user.email, staff_user.id, user.email, event.name, event.id,
+            "Staff user %d registered user %d for event %s (id=%d)",
+            staff_user.id, user.id, event.name, event.id,
         )
 
         self.audit_service.log(staff_user, 'staff_registered', target=registration)
@@ -594,8 +594,8 @@ class RegistrationService:
 
         if changed_fields:
             logger.info(
-                "Staff changed %s on registration %d for %s (event %s, id=%d)",
-                changed_fields, registration.id, registration.email,
+                "Staff changed %s on registration %d (event %s, id=%d)",
+                changed_fields, registration.id,
                 registration.event.name, registration.event.id,
             )
 
@@ -689,8 +689,8 @@ class RegistrationService:
 
         if changed_fields:
             logger.info(
-                "User %s (id=%d) changed %s on registration %d for event %s (id=%d)",
-                user.email, user.id, changed_fields, registration.id,
+                "User %d changed %s on registration %d for event %s (id=%d)",
+                user.id, changed_fields, registration.id,
                 registration.event.name, registration.event.id,
             )
 
