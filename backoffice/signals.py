@@ -46,18 +46,25 @@ AUDITED_MODELS = (
 )
 
 
+def _describe(instance) -> dict:
+    if isinstance(instance, Ride):
+        return {'event_id': instance.event_id, 'name': instance.name}
+    return {}
+
+
 def log_audited_save(sender, instance, created, **kwargs):
     actor = get_actor()
     if actor is None:
         return
-    AuditService().log(actor, 'created' if created else 'updated', target=instance)
+    AuditService().log(
+        actor, 'created' if created else 'updated', target=instance, details=_describe(instance))
 
 
 def log_audited_delete(sender, instance, **kwargs):
     actor = get_actor()
     if actor is None:
         return
-    AuditService().log(actor, 'deleted', target=instance)
+    AuditService().log(actor, 'deleted', target=instance, details=_describe(instance))
 
 
 for model in AUDITED_MODELS:

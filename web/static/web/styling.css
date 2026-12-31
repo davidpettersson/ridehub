@@ -481,3 +481,49 @@ button.meta-pill:focus-visible {
   opacity: 0.45;
   letter-spacing: 0.13em;
 }
+
+/* Management pages */
+.manage-page,
+.manage-page .card {
+  overflow-wrap: anywhere;
+}
+
+.manage-nav .nav-link {
+  white-space: nowrap;
+}
+
+.manage-row:hover {
+  background-color: var(--obc-surface-hover);
+  border-color: var(--obc-border-hover);
+}
+
+.manage-state {
+  background-color: #6c757d;
+}
+
+.manage-state-live {
+  background-color: #198754;
+}
+
+.manage-state-announced {
+  background-color: var(--obc-blue);
+}
+
+.manage-state-cancelled {
+  background-color: #dc2626;
+}
+
+.manage-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 1rem;
+}
+
+.manage-facts dt {
+  font-weight: 400;
+  color: #6c757d;
+}
+
+.manage-facts dd {
+  margin: 0;
+}

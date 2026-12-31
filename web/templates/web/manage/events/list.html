@@ -1,0 +1,62 @@
+{% extends 'web/manage/_base.html' %}
+{% block manage_title %}Manage events{% endblock %}
+{% block manage_content %}
+<h1 class="fs-2 fw-bold mb-3">Events</h1>
+
+<form method="get" class="card shadow-sm mb-4">
+    <div class="card-body p-3">
+        <div class="row g-2 align-items-end">
+            {% for field in form %}
+            <div class="{% if field.name == 'q' %}col-12 col-lg-4{% else %}col-6 col-md-3 col-lg-2{% endif %}">
+                <label class="form-label small fw-medium mb-1" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+            </div>
+            {% endfor %}
+            <div class="col-6 col-md-3 col-lg-2 d-flex gap-2">
+                <button type="submit" class="btn btn-primary">Filter</button>
+                {% if is_filtered %}
+                <a href="{% url 'manage:event_list' %}" class="btn btn-outline-secondary">Clear</a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</form>
+
+<div class="d-flex flex-column gap-2">
+    {% for event in page %}
+    <a href="{% url 'manage:event_detail' event.id %}" class="card shadow-sm text-decoration-none manage-row">
+        <div class="card-body py-2 px-3">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+                <div>
+                    <div class="small text-muted">{% include 'web/manage/events/_when.html' %}</div>
+                    <div class="fw-medium text-dark">{{ event.name }}</div>
+                    <div class="small text-muted">
+                        {{ event.program.emoji }} {{ event.program.name }}
+                        {% if event.has_rides %}· {{ event.ride_count }} ride{{ event.ride_count|pluralize }}{% endif %}
+                        {% if event.external_registration_url %}· External registration{% elif not event.registration_enabled %}· Registration off{% endif %}
+                        {% if event.registration_count or event.registration_enabled and not event.external_registration_url %}· {{ event.registration_count }}{% if event.registration_limit is not None %}/{{ event.registration_limit }}{% endif %} registered{% endif %}
+                    </div>
+                </div>
+                {% include 'web/manage/events/_state_badge.html' %}
+            </div>
+        </div>
+    </a>
+    {% empty %}
+    <div class="py-5 text-center text-muted">
+        {% if is_filtered %}No events match your filters.{% else %}There are no events here.{% endif %}
+    </div>
+    {% endfor %}
+</div>
+
+{% if page.has_other_pages %}
+<nav class="d-flex justify-content-between align-items-center mt-4" aria-label="Pages">
+    {% if page.has_previous %}
+    <a class="btn btn-outline-secondary btn-sm" href="{% querystring page=page.previous_page_number %}">Previous</a>
+    {% else %}<span></span>{% endif %}
+    <span class="small text-muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}
+    <a class="btn btn-outline-secondary btn-sm" href="{% querystring page=page.next_page_number %}">Next</a>
+    {% else %}<span></span>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

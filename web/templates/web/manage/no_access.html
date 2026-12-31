@@ -1,0 +1,12 @@
+{% extends 'web/_base_bootstrap.html' %}
+{% block title %}No access | RideHub{% endblock %}
+{% block content %}
+<div class="card shadow-sm">
+    <div class="card-body p-4">
+        <h1 class="fs-4 fw-bold">You don't have access to the management pages</h1>
+        <p>These pages are for club volunteers. If you have an Ottawa Bicycle Club Microsoft account, sign out and
+            sign in again with Microsoft.</p>
+        <a href="{% url 'events' %}" class="btn btn-primary btn-sm rounded-pill">Back to events</a>
+    </div>
+</div>
+{% endblock %}

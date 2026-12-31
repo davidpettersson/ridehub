@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 
 from web.views.events import event_detail, event_forecasts, event_list, event_registrations, \
     event_emergency_contacts, event_emails, event_registrations_print, calendar_view, events_redirect
@@ -22,6 +22,7 @@ from web.views.announcements import active_announcements
 from web.views.robots import robots_txt
 
 urlpatterns = [
+    path('manage/', include('web.manage_urls')),
     path("login/", LoginFormView.as_view(), name="login_form"),
     path("login/auth/", CustomLoginView.as_view(), name="login"),
     path("logout/", logout_view, name="logout"),
