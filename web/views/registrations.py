@@ -5,7 +5,6 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.http import HttpResponse, HttpRequest, HttpResponseRedirect, HttpResponseBadRequest
 from django.shortcuts import render, get_object_or_404, redirect
-from django.utils.http import url_has_allowed_host_and_scheme
 from waffle import flag_is_active
 
 from backoffice.models import Event, Registration
@@ -19,6 +18,7 @@ from backoffice.services.user_service import UserDetail, UserService
 from backoffice.utils import lower_email
 from web.forms import EVENT_CHANGED_MESSAGE, RegistrationForm, RegistrationEditForm, MembershipNumberForm, bool_to_yes_no
 from web.rate_limiting import limit_requests
+from web.utils import safe_redirect_target
 
 logger = logging.getLogger(__name__)
 
@@ -215,16 +215,6 @@ def _render_registration_form(request: HttpRequest, event: Event, form: Registra
     })
 
 
-def _safe_redirect_target(request: HttpRequest) -> str | None:
-    target = request.POST.get('next') or request.GET.get('next')
-
-    if target and url_has_allowed_host_and_scheme(
-            target, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
-        return target
-
-    return None
-
-
 def _submitted_selection(request: HttpRequest, field_name: str, current_id: int | None) -> int | None:
     if request.method != 'POST' or field_name not in request.POST:
         return current_id
@@ -275,7 +265,7 @@ def registration_edit(request: HttpRequest, registration_id: int) -> HttpRespons
         return redirect('profile')
 
     event = registration.event
-    redirect_target = _safe_redirect_target(request)
+    redirect_target = safe_redirect_target(request)
     form = RegistrationEditForm(
         request.POST or None,
         event=event,

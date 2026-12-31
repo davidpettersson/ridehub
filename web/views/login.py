@@ -15,7 +15,7 @@ from backoffice.services.rate_limit_service import LOGIN_LINK_PER_ADDRESS, LOGIN
 from web.forms import EmailLoginForm
 from backoffice.utils import lower_email
 from web.rate_limiting import limit_requests
-from web.utils import get_sesame_max_age_minutes, is_sesame_one_time, get_absolute_url
+from web.utils import get_sesame_max_age_minutes, is_sesame_one_time, get_absolute_url, safe_redirect_target
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +23,9 @@ logger = logging.getLogger(__name__)
 class LoginFormView(FormView):
     template_name = "web/login/login_form.html"
     form_class = EmailLoginForm
+
+    def get_context_data(self, **kwargs) -> dict:
+        return super().get_context_data(next_url=safe_redirect_target(self.request), **kwargs)
 
     def _get_user(self, email: str) -> User | None:
         User = get_user_model()

@@ -67,6 +67,10 @@ Club board members and volunteers who have Microsoft 365 accounts can sign in di
 - When an account becomes staff for the first time, every session opened before that sign-in is ended
 - This stops anyone who was already signed in to the account from gaining staff access
 
+**Returning to a page**:
+- Someone who opens a page that needs signing in, such as `/manage`, returns to it after the Microsoft sign-in
+- Login links sent by email always open the profile page
+
 **Exposed pages**:
 - Only the Microsoft sign-in pages from django-allauth are routed in `ridehub/urls.py`
 - Do not include `allauth.urls`: its signup and email pages accept addresses without verifying them
@@ -86,6 +90,8 @@ Traditional username/password authentication is available only through the Djang
 - Superuser accounts are created via `python manage.py createsuperuser`
 - These accounts use Django's built-in password authentication
 - Only used for administrative access, not for the main application
+- The "Admin" link is in the account menu, for staff who hold at least one permission. Volunteers use the
+  management pages at `/manage`, which "Manage" in the menu and the buttons on event pages open
 
 ## Email Verification at Event Registration
 

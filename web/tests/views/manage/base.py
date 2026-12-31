@@ -41,6 +41,6 @@ class BaseManageTestCase(TestCase):
         data = {'shown_values': form.shown_values}
         for field in form:
             value = field.field.widget.format_value(field.value()) if field.widget_type != 'checkbox' else field.value()
-            if not field.field.disabled and value not in (None, False):
+            if not field.field.disabled and value is not None and value is not False:
                 data[field.name] = 'on' if value is True else value
         return data
