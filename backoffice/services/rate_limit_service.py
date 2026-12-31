@@ -27,6 +27,7 @@ LOGIN_LINK_PER_EMAIL = RateLimit('login_link_per_email', limit=5, window_seconds
 REGISTRATION_PER_ADDRESS = RateLimit('registration_per_address', limit=100, window_seconds=HOUR)
 REGISTRATION_PER_EMAIL = RateLimit('registration_per_email', limit=10, window_seconds=HOUR)
 ADMIN_LOGIN_PER_ADDRESS = RateLimit('admin_login_per_address', limit=10, window_seconds=15 * MINUTE)
+ADMIN_LOGIN_PER_ACCOUNT = RateLimit('admin_login_per_account', limit=50, window_seconds=HOUR)
 
 
 class RateLimitService:

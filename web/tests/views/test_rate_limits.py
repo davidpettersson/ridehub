@@ -1,3 +1,4 @@
+import re
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
@@ -183,6 +184,77 @@ class AdminLoginRateLimitTests(BaseRateLimitTestCase):
 
         # Assert
         self.assertRedirects(response, '/admin/')
+
+    def _try_from_many_addresses(self, usernames):
+        for number, username in enumerate(usernames):
+            self._post_many(self.url, [{'username': username, 'password': 'wrong'}],
+                            forwarded_for=f'198.51.100.{number}')
+
+    def test_account_is_limited_across_network_addresses(self):
+        # Arrange
+        self._try_from_many_addresses(['root'] * 50)
+
+        # Act
+        response = self._post_many(self.url, [{'username': 'root', 'password': 'correct'}])[0]
+
+        # Assert
+        self.assertEqual(response.status_code, 429)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_different_spellings_count_against_the_same_account(self):
+        # Arrange
+        spellings = ['root', ' root ', '\uff52oot', 'root@example.com', 'ROOT@example.com']
+        self._try_from_many_addresses(spellings * 10)
+
+        # Act
+        responses = self._post_many(self.url, [
+            {'username': spelling, 'password': 'correct'} for spelling in spellings
+        ])
+
+        # Assert
+        self.assertEqual({response.status_code for response in responses}, {429})
+
+    def test_other_accounts_are_not_affected(self):
+        # Arrange
+        User.objects.create_superuser(username='second', email='second@example.com', password='correct')
+        self._try_from_many_addresses(['root'] * 51)
+
+        # Act
+        response = self._post_many(self.url, [{'username': 'second', 'password': 'correct', 'next': '/admin/'}])[0]
+
+        # Assert
+        self.assertRedirects(response, '/admin/')
+
+    def test_unknown_username_is_limited_the_same_way(self):
+        # Arrange
+        self._try_from_many_addresses(['nobody'] * 50)
+
+        # Act
+        response = self._post_many(self.url, [{'username': 'nobody', 'password': 'wrong'}])[0]
+
+        # Assert
+        self.assertEqual(response.status_code, 429)
+
+    def test_invalid_username_shows_the_form_again(self):
+        # Act
+        responses = self._post_many(self.url, [
+            {'username': 'ro\x00ot', 'password': 'wrong'}, {'username': '', 'password': 'wrong'}, {},
+        ])
+
+        # Assert
+        self.assertEqual([response.status_code for response in responses], [200] * 3)
+
+    def test_locked_out_admin_can_sign_in_with_a_login_link(self):
+        # Arrange
+        self._try_from_many_addresses(['root'] * 51)
+        self._post_many(reverse('login_form'), [{'email': 'root@example.com'}])
+        link = re.search(r'/login/auth/\S+', mail.outbox[0].body).group()
+
+        # Act
+        self.client.get(link)
+
+        # Assert
+        self.assertEqual(self.client.get('/admin/').status_code, 200)
 
     def test_viewing_the_page_does_not_count(self):
         # Act

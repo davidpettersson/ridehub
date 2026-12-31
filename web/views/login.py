@@ -70,8 +70,8 @@ class LoginFormView(FormView):
         limited = limit_requests(
             self.request,
             per_address=LOGIN_LINK_PER_ADDRESS,
-            per_email=LOGIN_LINK_PER_EMAIL,
-            email=lowercase_email,
+            per_account=LOGIN_LINK_PER_EMAIL,
+            accounts=[lowercase_email],
         )
         if limited:
             return limited

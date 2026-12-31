@@ -14,6 +14,7 @@ from backoffice.services.rate_limit_service import REGISTRATION_PER_ADDRESS, REG
 from backoffice.services.registration_service import RegistrationService, RegistrationDetail, RegistrationResult
 from backoffice.services.request_service import RequestService
 from backoffice.services.user_service import UserDetail, UserService
+from backoffice.utils import lower_email
 from web.forms import RegistrationForm, RegistrationEditForm, MembershipNumberForm, bool_to_yes_no
 from web.rate_limiting import limit_requests
 
@@ -131,8 +132,8 @@ def registration_create(request: HttpRequest, event_id: int) -> HttpResponseRedi
                 limited = limit_requests(
                     request,
                     per_address=REGISTRATION_PER_ADDRESS,
-                    per_email=REGISTRATION_PER_EMAIL,
-                    email=form.cleaned_data['email'],
+                    per_account=REGISTRATION_PER_EMAIL,
+                    accounts=[lower_email(form.cleaned_data['email'])],
                 )
                 if limited:
                     return limited
