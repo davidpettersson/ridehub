@@ -73,7 +73,14 @@ class Program(models.Model):
         ordering = ['name']
 
 
+class EventQuerySet(models.QuerySet):
+    def not_archived(self):
+        return self.exclude(state=Event.STATE_ARCHIVED)
+
+
 class Event(models.Model):
+    objects = EventQuerySet.as_manager()
+
     program = models.ForeignKey(
         Program,
         on_delete=models.PROTECT,

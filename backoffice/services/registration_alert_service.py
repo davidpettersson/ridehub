@@ -4,7 +4,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.utils import timezone
 
-from backoffice.models import Registration
+from backoffice.models import Event, Registration
 from backoffice.services.email_service import EmailService
 
 logger = logging.getLogger(__name__)
@@ -55,4 +55,4 @@ class RegistrationAlertService:
             submitted_at__lte=cutoff,
             event__starts_at__gte=now,
             event__starts_at__lte=now + UNCONFIRMED_ALERT_EVENT_HORIZON,
-        ).select_related('event').order_by('event__starts_at', 'submitted_at')
+        ).exclude(event__state=Event.STATE_ARCHIVED).select_related('event').order_by('event__starts_at', 'submitted_at')

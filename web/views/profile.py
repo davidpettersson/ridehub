@@ -7,7 +7,7 @@ from django.shortcuts import render, get_object_or_404, redirect
 from django.utils.http import url_has_allowed_host_and_scheme
 from waffle import flag_is_active
 
-from backoffice.models import Registration, UserProfile
+from backoffice.models import Event, Registration, UserProfile
 from backoffice.services.membership_service import MembershipService
 from backoffice.services.registration_service import RegistrationService, NAME_MASKING_STRATEGY
 from backoffice.services.user_service import UserService
@@ -48,7 +48,10 @@ def profile(request: HttpRequest) -> HttpResponse:
 @login_required
 def registration_withdraw(request: HttpRequest, registration_id: int) -> HttpResponseRedirect:
     registration = get_object_or_404(
-        Registration.objects.select_related('event'), id=registration_id, user=request.user)
+        Registration.objects.exclude(event__state=Event.STATE_ARCHIVED).select_related('event'),
+        id=registration_id,
+        user=request.user,
+    )
 
     registration_service = RegistrationService()
     allowed, reason = registration_service.is_registration_withdrawable(registration)

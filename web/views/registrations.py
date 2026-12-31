@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 
 def registration_submitted(request: HttpRequest, event_id: int) -> HttpResponse:
-    event = get_object_or_404(Event, id=event_id)
+    event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
     return render(request, 'web/registrations/submitted.html', {
         'event': event,
@@ -93,7 +93,7 @@ def _get_user_details(form: RegistrationForm) -> UserDetail:
 
 
 def registration_create(request: HttpRequest, event_id: int) -> HttpResponseRedirect | HttpResponse:
-    event = get_object_or_404(Event, id=event_id)
+    event = get_object_or_404(Event.objects.not_archived(), id=event_id)
     registration_service = RegistrationService()
 
     user = request.user if request.user.is_authenticated else None
@@ -241,7 +241,7 @@ def _get_edit_initial(registration: Registration) -> dict:
 @login_required
 def registration_edit(request: HttpRequest, registration_id: int) -> HttpResponseRedirect | HttpResponse:
     registration = get_object_or_404(
-        Registration.objects.select_related('event'),
+        Registration.objects.exclude(event__state=Event.STATE_ARCHIVED).select_related('event'),
         id=registration_id,
         user=request.user,
     )
@@ -289,7 +289,7 @@ def registration_edit(request: HttpRequest, registration_id: int) -> HttpRespons
 
 
 def membership_number_capture(request: HttpRequest, event_id: int) -> HttpResponse:
-    event = get_object_or_404(Event, id=event_id)
+    event = get_object_or_404(Event.objects.not_archived(), id=event_id)
 
     if not flag_is_active(request, 'capture_membership_number') or not event.requires_membership:
         return redirect('registration_submitted', event_id=event.id)

@@ -19,7 +19,6 @@ REGISTRATION_ADVICE = (
     'Agents cannot register on behalf of a person. '
     'Registration must be completed by the person in a web browser.'
 )
-ARCHIVED_MESSAGE = 'This event has been archived and is no longer available.'
 
 
 class AgentQueryError(ValueError):
@@ -75,13 +74,6 @@ class AgentEventService:
         event = self._fetch_event(event_id)
         if event is None:
             raise AgentQueryError(f'No event with id {event_id} was found.')
-        if event.archived:
-            return {
-                'id': event.id,
-                'state': Event.STATE_ARCHIVED,
-                'message': ARCHIVED_MESSAGE,
-                'upcoming_url': self._absolute(reverse('upcoming')),
-            }
         return self._detail(event)
 
     def _fetch_event(self, event_id: int) -> Event | None:
@@ -95,7 +87,7 @@ class AgentEventService:
         return (
             Event.objects.select_related('program')
             .prefetch_related(Prefetch('ride_set', queryset=rides))
-            .exclude(state=Event.STATE_DRAFT)
+            .exclude(state__in=[Event.STATE_DRAFT, Event.STATE_ARCHIVED])
             .filter(id=event_id)
             .first()
         )

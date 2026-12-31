@@ -1,7 +1,7 @@
 from django.http import HttpResponse, HttpRequest
 from django.shortcuts import get_object_or_404
 
-from backoffice.models import Ride
+from backoffice.models import Event, Ride
 
 
 def ride_speed_ranges(request: HttpRequest, ride_id: int) -> HttpResponse:
@@ -13,7 +13,7 @@ def ride_speed_ranges(request: HttpRequest, ride_id: int) -> HttpResponse:
         html += '</select>'
         return HttpResponse(html)
 
-    ride = get_object_or_404(Ride, id=ride_id)
+    ride = get_object_or_404(Ride.objects.exclude(event__state=Event.STATE_ARCHIVED), id=ride_id)
     speed_ranges = ride.speed_ranges.all()
     selected = request.GET.get('selected', '')
 

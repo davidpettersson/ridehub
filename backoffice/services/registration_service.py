@@ -191,7 +191,9 @@ class RegistrationService:
                 return None, 'invalid'
 
             try:
-                registration = Registration.objects.select_related('user', 'user__profile').get(
+                registration = Registration.objects.exclude(
+                    event__state=Event.STATE_ARCHIVED,
+                ).select_related('user', 'user__profile').get(
                     id=int(registration_id),
                     state=Registration.STATE_UNVERIFIED,
                 )
@@ -213,7 +215,9 @@ class RegistrationService:
             return None, 'invalid'
 
         try:
-            registration = Registration.objects.select_related('user', 'user__profile').get(
+            registration = Registration.objects.exclude(
+                event__state=Event.STATE_ARCHIVED,
+            ).select_related('user', 'user__profile').get(
                 id=int(registration_id),
                 state=Registration.STATE_UNVERIFIED,
             )
@@ -370,7 +374,7 @@ class RegistrationService:
                 user_id__in=user_ids,
                 state=Registration.STATE_CONFIRMED,
             )
-            .exclude(event__state=Event.STATE_CANCELLED)
+            .exclude(event__state__in=[Event.STATE_CANCELLED, Event.STATE_ARCHIVED])
             .values('user_id')
             .annotate(count=Count('event', distinct=True))
         )
@@ -415,7 +419,7 @@ class RegistrationService:
             user=user,
             event__ends_at__date__lt=today,
             pk=Subquery(latest_pk_subquery)
-        ).order_by('-event__starts_at')
+        ).exclude(event__state=Event.STATE_ARCHIVED).order_by('-event__starts_at')
 
     def fetch_user_statistics(self, user: User) -> dict:
         today = timezone.localdate()
@@ -424,14 +428,14 @@ class RegistrationService:
             user=user,
             event__ends_at__date__lt=today,
             state=Registration.STATE_CONFIRMED
-        ).values('event').distinct().count()
+        ).exclude(event__state=Event.STATE_ARCHIVED).values('event').distinct().count()
 
         times_as_ride_leader = Registration.objects.filter(
             user=user,
             event__ends_at__date__lt=today,
             state=Registration.STATE_CONFIRMED,
             ride_leader_preference=Registration.RideLeaderPreference.YES
-        ).count()
+        ).exclude(event__state=Event.STATE_ARCHIVED).count()
 
         return {
             'total_events_attended': total_events_attended,

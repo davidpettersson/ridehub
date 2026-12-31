@@ -22,6 +22,8 @@ class ReviewsService:
             event__starts_at__date__gte=start_date,
             event__starts_at__date__lte=end_date,
             state=Registration.STATE_CONFIRMED
+        ).exclude(
+            event__state=Event.STATE_ARCHIVED
         )
 
         total_events = events.count()
