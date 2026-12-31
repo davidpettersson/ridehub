@@ -32,6 +32,18 @@ class LoginFormViewTests(TestCase):
         url = f'{reverse("microsoft_login")}?{urlencode({"next": requested})}'
         self.assertContains(response, f'href="{url}"')
 
+    def test_mistyped_address_keeps_the_requested_page(self):
+        # Arrange
+        requested = reverse('manage:event_list')
+
+        # Act
+        page = self.client.get(self.url, {'next': requested})
+        response = self.client.post(self.url, {'email': 'mistyped', 'next': requested})
+
+        # Assert
+        self.assertContains(page, f'<input type="hidden" name="next" value="{requested}">', html=True)
+        self.assertContains(response, f'href="{reverse("microsoft_login")}?{urlencode({"next": requested})}"')
+
     def test_microsoft_sign_in_ignores_other_sites(self):
         for target in ('https://example.com/manage', '//example.com', 'javascript:alert(1)', ''):
             with self.subTest(target=target):
