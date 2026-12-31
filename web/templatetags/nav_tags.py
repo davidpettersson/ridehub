@@ -24,6 +24,6 @@ EVENT_URL_NAMES = {
 def events_nav_active(context):
     request = context.get('request')
     resolver_match = getattr(request, 'resolver_match', None)
-    if resolver_match and resolver_match.url_name in EVENT_URL_NAMES:
+    if resolver_match and not resolver_match.namespace and resolver_match.url_name in EVENT_URL_NAMES:
         return ' active'
     return ''

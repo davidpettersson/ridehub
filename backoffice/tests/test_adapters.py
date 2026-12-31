@@ -1,6 +1,9 @@
 from unittest.mock import MagicMock, patch
 
-from django.test import TestCase, override_settings
+from allauth.account.adapter import get_adapter
+from django.contrib import messages
+from django.contrib.messages.storage.fallback import FallbackStorage
+from django.test import RequestFactory, TestCase, override_settings
 from django.contrib.auth.models import User, Group
 from django.urls import reverse
 
@@ -150,3 +153,19 @@ class TestRideHubSocialAccountAdapterPopulateUser(TestCase):
         user = self.adapter.populate_user(request, sociallogin, data)
 
         self.assertEqual(user.email, '')
+
+
+class SignInMessageTests(TestCase):
+    def test_signing_in_leaves_no_message_for_a_later_page(self):
+        # Arrange
+        request = RequestFactory().get('/')
+        request.session = self.client.session
+        request._messages = FallbackStorage(request)
+        user = User.objects.create_user(username='volunteer', email='volunteer@example.com')
+
+        # Act
+        get_adapter().add_message(
+            request, messages.SUCCESS, 'account/messages/logged_in.txt', {'user': user, 'name': 'volunteer'})
+
+        # Assert
+        self.assertEqual(list(messages.get_messages(request)), [])

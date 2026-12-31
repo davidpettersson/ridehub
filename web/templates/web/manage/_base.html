@@ -1,0 +1,17 @@
+{% extends 'web/_base_bootstrap.html' %}
+{% block title %}{% block manage_title %}Manage{% endblock %} | RideHub{% endblock %}
+{% block content %}
+<div class="manage-page" hx-boost="false">
+    <nav class="manage-nav nav nav-pills flex-nowrap overflow-auto mb-4" aria-label="Manage">
+        <a href="{% url 'manage:event_list' %}"
+           class="nav-link{% if section == 'events' or not section %} active{% endif %}"
+           {% if section == 'events' or not section %}aria-current="page"{% endif %}>Events</a>
+    </nav>
+
+    {% for message in messages %}
+    <div class="alert {% if message.level_tag == 'error' %}alert-danger{% elif message.level_tag == 'warning' %}alert-warning{% else %}alert-success{% endif %}" role="status">{{ message }}</div>
+    {% endfor %}
+
+    {% block manage_content %}{% endblock %}
+</div>
+{% endblock %}

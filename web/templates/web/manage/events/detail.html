@@ -1,0 +1,109 @@
+{% extends 'web/manage/_base.html' %}
+{% block manage_title %}{{ event.name }}{% endblock %}
+{% block manage_content %}
+<div class="mb-3">
+    <a href="{% url 'manage:event_list' %}" class="btn btn-outline-secondary btn-sm rounded-pill">
+        <i class="bi bi-arrow-left me-2"></i>All events
+    </a>
+</div>
+
+<div class="mb-4">
+    <div class="small text-muted">{% include 'web/manage/events/_when.html' %}</div>
+    <h1 class="fs-2 fw-bold mb-2">{{ event.name }}</h1>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        {% include 'web/manage/events/_state_badge.html' %}
+        <span class="small text-muted">{{ event.program.emoji }} {{ event.program.name }}{% if event.location %} · {{ event.location }}{% endif %}</span>
+    </div>
+</div>
+
+{% if event.cancelled %}
+<div class="alert alert-danger">
+    <div class="fw-medium">Cancelled {{ event.cancelled_at|date:"M j, Y, g:i A" }}</div>
+    {{ event.cancellation_reason }}
+</div>
+{% endif %}
+{% if event.rescheduled %}
+<div class="alert alert-info">
+    <div class="fw-medium">Rescheduled {{ event.rescheduled_at|date:"M j, Y, g:i A" }}</div>
+    Was {{ event.previous_starts_at|date:"D, M j, Y" }}{% if not event.all_day %} at {{ event.previous_starts_at|date:"g:i A" }}{% endif %}. {{ event.reschedule_reason }}
+</div>
+{% endif %}
+
+<div class="d-flex flex-wrap gap-2 mb-4">
+    <a href="{% url 'event_detail' event.id %}" class="btn btn-outline-primary btn-sm rounded-pill">
+        <i class="bi bi-eye me-2"></i>Public page
+    </a>
+    {% if shows_registrations %}
+    <a href="{% url 'event_registrations_manage' event.id %}" class="btn btn-outline-primary btn-sm rounded-pill">
+        <i class="bi bi-people me-2"></i>Manage registrations
+    </a>
+    {% endif %}
+</div>
+
+<div class="row g-4">
+    <div class="col-12 col-lg-7">
+        <section class="card shadow-sm mb-4">
+            <div class="card-body p-4">
+                <h2 class="fs-5 fw-medium">Rides</h2>
+                {% for ride in rides %}
+                <div class="{% if not forloop.first %}border-top pt-3 {% endif %}mb-3">
+                    <div class="fw-medium">{{ ride.name }}</div>
+                    <div class="small text-muted">{{ ride.route.name }}{% if ride.route.distance %} · {{ ride.route.distance }} km{% endif %}</div>
+                    <div class="small text-muted">
+                        {% for speed_range in ride.speed_ranges.all %}{{ speed_range }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-danger">No speed ranges set</span>{% endfor %}
+                    </div>
+                </div>
+                {% empty %}
+                <p class="text-muted mb-0">This event has no rides.</p>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="card shadow-sm">
+            <div class="card-body p-4">
+                <h2 class="fs-5 fw-medium">Description</h2>
+                <div class="prose mb-0">{{ event.description|safe }}</div>
+            </div>
+        </section>
+    </div>
+
+    <div class="col-12 col-lg-5">
+        <section class="card shadow-sm mb-4">
+            <div class="card-body p-4">
+                <h2 class="fs-5 fw-medium">Registration</h2>
+                {% if not event.registration_enabled %}
+                <p class="mb-0">Registration is switched off.</p>
+                {% elif event.external_registration_url %}
+                <p class="mb-0">Riders register on another website.</p>
+                {% endif %}
+                {% if shows_registrations %}
+                <dl class="my-2 manage-facts">
+                    <dt>Registered</dt>
+                    <dd>{{ registration_counts.confirmed }}{% if event.registration_limit is not None %} of {{ event.registration_limit }}{% endif %}</dd>
+                    <dt>Not verified yet</dt>
+                    <dd>{{ registration_counts.unverified }}</dd>
+                    <dt>Withdrawn</dt>
+                    <dd>{{ registration_counts.withdrawn }}</dd>
+                    <dt>Closes</dt>
+                    <dd>{{ event.registration_closes_at|date:"D, M j, Y, g:i A"|default:"When the event starts" }}</dd>
+                </dl>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="card shadow-sm">
+            <div class="card-body p-4">
+                <h2 class="fs-5 fw-medium">Recent changes</h2>
+                {% for entry in history %}
+                <div class="mb-2">
+                    <div>{{ entry.description }}</div>
+                    <div class="small text-muted">{% firstof entry.actor.get_full_name 'Name not set' %} · {{ entry.happened_at|date:"M j, Y, g:i A" }}</div>
+                </div>
+                {% empty %}
+                <p class="text-muted mb-0">No recorded changes.</p>
+                {% endfor %}
+            </div>
+        </section>
+    </div>
+</div>
+{% endblock %}

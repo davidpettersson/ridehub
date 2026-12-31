@@ -1,0 +1,347 @@
+from datetime import datetime, timedelta
+
+from django.urls import reverse
+from django.utils import timezone
+
+from audit.services import AuditService
+from backoffice.models import Event, Program, Registration
+from web.tests.views.manage.base import BaseManageTestCase
+
+
+class ManageEventListTests(BaseManageTestCase):
+    def setUp(self):
+        super().setUp()
+        self.url = reverse('manage:event_list')
+
+    def _names(self, **params):
+        return [event.name for event in self.client.get(self.url, params).context['page']]
+
+    def test_index_leads_to_the_event_list(self):
+        # Act & Assert
+        self.assertRedirects(self.client.get(reverse('manage:index')), self.url)
+
+    def test_shows_upcoming_events_in_every_visible_state(self):
+        # Arrange
+        for state in (Event.STATE_DRAFT, Event.STATE_ANNOUNCED, Event.STATE_LIVE, Event.STATE_CANCELLED):
+            self._create_event(name=f'{state} ride', state=state)
+        self._create_event(name='Last week', days=-7)
+        self._create_event(name='Gone', state=Event.STATE_ARCHIVED)
+
+        # Act
+        names = self._names()
+
+        # Assert
+        self.assertCountEqual(names, ['draft ride', 'announced ride', 'live ride', 'cancelled ride'])
+
+    def test_upcoming_events_come_soonest_first(self):
+        # Arrange
+        for days in (5, 2, 9):
+            self._create_event(name=f'In {days} days', days=days)
+
+        # Act & Assert
+        self.assertEqual(self._names(), ['In 2 days', 'In 5 days', 'In 9 days'])
+
+    def test_explains_how_riders_register(self):
+        # Arrange
+        cases = [
+            ({'registration_enabled': False}, 0, 'Registration off', False),
+            ({'registration_enabled': False}, 2, 'Registration off', True),
+            ({'external_registration_url': 'https://example.com/r'}, 0, 'External registration', False),
+            ({'external_registration_url': 'https://example.com/r'}, 2, 'External registration', True),
+        ]
+        for fields, riders, label, shows_count in cases:
+            with self.subTest(fields=fields, riders=riders):
+                Registration.objects.all().delete()
+                Event.objects.all().delete()
+                event = self._create_event(**fields)
+                for number in range(riders):
+                    self._create_registration(event, number)
+
+                # Act
+                response = self.client.get(self.url)
+
+                # Assert
+                self.assertContains(response, label)
+                self.assertContains(response, f'{riders} registered', count=int(shows_count))
+
+    def test_says_when_there_is_nothing_to_show(self):
+        # Act & Assert
+        self.assertContains(self.client.get(self.url), 'There are no events here.')
+        filtered = self.client.get(self.url, {'q': 'nothing'})
+        self.assertContains(filtered, 'No events match your filters.')
+        self.assertContains(filtered, '>Clear</a>')
+
+    def test_past_events_come_newest_first(self):
+        # Arrange
+        self._create_event(name='Older', days=-9)
+        self._create_event(name='Newer', days=-2)
+        self._create_event(name='Upcoming')
+
+        # Act & Assert
+        self.assertEqual(self._names(period='past'), ['Newer', 'Older'])
+
+    def test_filters_combine(self):
+        # Arrange
+        other_program = Program.objects.create(name='Tuesday Rides')
+        self._create_event(name='Coffee ride', state=Event.STATE_DRAFT)
+        self._create_event(name='Coffee ride live')
+        self._create_event(name='Coffee elsewhere', state=Event.STATE_DRAFT, program=other_program)
+
+        # Act
+        names = self._names(q='coffee', state='draft', program=self.program.id)
+
+        # Assert
+        self.assertEqual(names, ['Coffee ride'])
+
+    def test_search_matches_the_program_name(self):
+        # Arrange
+        self._create_event(name='Coffee ride')
+
+        # Act & Assert
+        self.assertEqual(self._names(q='sunday'), ['Coffee ride'])
+
+    def test_unusable_filter_values_are_ignored(self):
+        # Arrange
+        self._create_event()
+
+        # Act & Assert
+        self.assertEqual(
+            self._names(period='x', state='archived', program='999999', page='zzz'), ['Sunday Ride'])
+
+    def test_counts_only_confirmed_riders(self):
+        # Arrange
+        event = self._create_event(registration_limit=12)
+        self._create_ride(event)
+        self._create_ride(event, name='Short Ride')
+        self._create_registration(event, 1)
+        self._create_registration(event, 2)
+        self._create_registration(event, 3, state=Registration.STATE_WITHDRAWN)
+
+        # Act
+        response = self.client.get(self.url)
+
+        # Assert
+        self.assertContains(response, '2/12 registered')
+        self.assertContains(response, '2 rides')
+
+    def test_pages_keep_the_filters(self):
+        # Arrange
+        for number in range(30):
+            self._create_event(name=f'Ride {number}', days=number + 1)
+
+        # Act
+        first = self.client.get(self.url, {'q': 'ride'})
+        second = self.client.get(self.url, {'q': 'ride', 'page': 2})
+
+        # Assert
+        self.assertEqual(len(first.context['page']), 25)
+        self.assertContains(first, '?q=ride&amp;page=2')
+        self.assertEqual(len(second.context['page']), 5)
+        self.assertContains(second, '>Previous</a>')
+        self.assertNotContains(second, '>Next</a>')
+
+    def test_number_of_queries_does_not_grow_with_events(self):
+        # Arrange
+        self._create_event()
+        self.client.get(self.url)
+        with self.assertNumQueries(8) as single:
+            self.client.get(self.url)
+        for number in range(10):
+            event = self._create_event(name=f'Ride {number}')
+            self._create_ride(event)
+            self._create_registration(event, number)
+
+        # Act & Assert
+        with self.assertNumQueries(len(single)):
+            self.client.get(self.url)
+
+    def test_public_events_link_is_not_highlighted(self):
+        # Arrange
+        event = self._create_event()
+
+        # Act & Assert
+        for url in (self.url, reverse('manage:event_detail', args=[event.id])):
+            self.assertNotContains(self.client.get(url), 'nav-link-obc active')
+        self.assertContains(self.client.get(reverse('event_detail', args=[event.id])), 'nav-link-obc active')
+
+    def test_event_names_are_escaped(self):
+        # Arrange
+        self._create_event(name='<script>alert(1)</script>')
+
+        # Act & Assert
+        self.assertNotContains(self.client.get(self.url), '<script>alert(1)')
+
+
+class ManageEventDetailTests(BaseManageTestCase):
+    def _get(self, event):
+        return self.client.get(reverse('manage:event_detail', args=[event.id]))
+
+    def test_shows_the_event_with_its_rides(self):
+        # Arrange
+        event = self._create_event(registration_limit=20)
+        self._create_ride(event)
+        self._create_registration(event)
+
+        # Act
+        response = self._get(event)
+
+        # Assert
+        self.assertContains(response, 'Sunday Ride')
+        self.assertContains(response, 'River Loop · 60 km')
+        self.assertContains(response, '20-24 km/h')
+        self.assertContains(response, '1 of 20')
+        self.assertContains(response, reverse('event_registrations_manage', args=[event.id]))
+
+    def test_does_not_show_who_registered(self):
+        # Arrange
+        event = self._create_event()
+        self._create_registration(event)
+
+        # Act
+        response = self._get(event)
+
+        # Assert
+        self.assertNotContains(response, 'Number1')
+        self.assertNotContains(response, 'rider1@example.com')
+
+    def test_warns_about_rides_nobody_can_register_for(self):
+        # Arrange
+        event = self._create_event()
+        self._create_ride(event, with_speed_range=False)
+
+        # Act & Assert
+        self.assertContains(self._get(event), 'No speed ranges')
+
+    def test_shows_why_an_event_was_cancelled(self):
+        # Arrange
+        event = self._create_event(cancellation_reason='Freezing rain')
+        event.cancel()
+        event.save()
+
+        # Act & Assert
+        self.assertContains(self._get(event), 'Freezing rain')
+
+    def test_external_registration_has_no_registrations_to_manage(self):
+        # Arrange
+        event = self._create_event(external_registration_url='https://example.com/register')
+
+        # Act
+        response = self._get(event)
+
+        # Assert
+        self.assertContains(response, 'Riders register on another website.')
+        self.assertNotContains(response, 'Manage registrations')
+
+    def test_archived_and_unknown_events_are_not_found(self):
+        # Arrange
+        archived = self._create_event(state=Event.STATE_ARCHIVED)
+
+        # Act & Assert
+        self.assertEqual(self._get(archived).status_code, 404)
+        self.assertEqual(self.client.get(reverse('manage:event_detail', args=[999999])).status_code, 404)
+
+    def test_shows_who_changed_what(self):
+        # Arrange
+        event = self._create_event()
+        ride = self._create_ride(event)
+        AuditService().log(self.volunteer, 'updated', target=event)
+        AuditService().log(self.volunteer, 'created', target=ride)
+
+        # Act
+        response = self._get(event)
+
+        # Assert
+        self.assertContains(response, 'Vera Volunteer')
+        self.assertContains(response, 'Created ride “Long Ride”')
+
+    def test_multi_day_events_show_both_dates(self):
+        # Arrange
+        starts_at = timezone.make_aware(datetime(2031, 7, 5, 0, 0))
+        event = self._create_event(all_day=True, starts_at=starts_at, ends_at=starts_at + timedelta(days=2))
+
+        # Act & Assert
+        self.assertContains(self._get(event), 'Sat, Jul 5, 2031 – Mon, Jul 7, 2031 · All day')
+
+    def test_shows_registrations_after_registration_is_switched_off(self):
+        # Arrange
+        for fields, message in (
+            ({'registration_enabled': False}, 'Registration is switched off.'),
+            ({'external_registration_url': 'https://example.com/r'}, 'Riders register on another website.'),
+        ):
+            with self.subTest(fields=fields):
+                event = self._create_event(**fields)
+                empty = self._get(event)
+                self._create_registration(event)
+
+                # Act
+                response = self._get(event)
+
+                # Assert
+                self.assertContains(empty, message)
+                self.assertNotContains(empty, 'Manage registrations')
+                self.assertContains(response, message)
+                self.assertContains(response, '<dd>1</dd>')
+                self.assertContains(response, 'Manage registrations')
+
+    def test_shows_registrations_by_state_and_closing_time(self):
+        # Arrange
+        event = self._create_event(registration_closes_at=None, external_registration_url='')
+        for number, state in enumerate(['confirmed', 'unverified', 'unverified', *['withdrawn'] * 3]):
+            self._create_registration(event, number, state=state)
+
+        # Act
+        response = self._get(event)
+
+        # Assert
+        for count in (1, 2, 3):
+            self.assertContains(response, f'<dd>{count}</dd>')
+        self.assertContains(response, 'When the event starts')
+
+    def test_shows_the_schedule_before_and_reason_for_a_move(self):
+        # Arrange
+        event = self._create_event(
+            rescheduled_at=self.now, reschedule_reason='Flooded path',
+            previous_starts_at=timezone.make_aware(datetime(2031, 7, 5, 9, 30)))
+
+        # Act
+        response = self._get(event)
+
+        # Assert
+        self.assertContains(response, 'Was Sat, Jul 5, 2031 at 9:30 AM. Flooded path')
+
+    def test_everything_people_type_is_escaped(self):
+        # Arrange
+        script = '<script>alert(1)</script>'
+        self.program.name = self.route.name = script
+        self.program.save()
+        self.route.save()
+        self.volunteer.first_name = script
+        self.volunteer.save()
+        event = self._create_event(
+            name=script, location=script, state=Event.STATE_CANCELLED, cancellation_reason=script,
+            cancelled_at=self.now, rescheduled_at=self.now, previous_starts_at=self.now, reschedule_reason=script)
+        ride = self._create_ride(event, name=script)
+        AuditService().log(self.volunteer, 'created', target=ride)
+
+        # Act
+        response = self._get(event)
+
+        # Assert
+        self.assertNotContains(response, script)
+        self.assertContains(response, '&lt;script&gt;alert(1)&lt;/script&gt;')
+
+    def test_number_of_queries_does_not_grow_with_rides_and_changes(self):
+        # Arrange
+        event = self._create_event()
+        self._create_ride(event)
+        AuditService().log(self.volunteer, 'created', target=event)
+        self._get(event)
+        with self.assertNumQueries(11) as single:
+            self._get(event)
+        for number in range(5):
+            ride = self._create_ride(event, name=f'Ride {number}')
+            AuditService().log(self.volunteer, 'created', target=ride)
+
+        # Act & Assert
+        with self.assertNumQueries(len(single)):
+            self._get(event)
