@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
+from django.utils.html import escape
 
 from backoffice.models import Event, Program, Registration, Ride, Route, SpeedRange
 
@@ -37,10 +38,14 @@ class BaseManageTestCase(TestCase):
             'email': f'rider{number}@example.com', 'state': state, **fields})
 
     def _open_form(self, url):
-        form = self.client.get(url).context['form']
+        return self._fields_shown_on(self.client.get(url))
+
+    def _fields_shown_on(self, response):
+        form = response.context['form']
+        self.assertContains(response, f'name="shown_values" value="{escape(form.shown_values)}"', count=1)
         data = {'shown_values': form.shown_values}
         for field in form:
             value = field.field.widget.format_value(field.value()) if field.widget_type != 'checkbox' else field.value()
-            if not field.field.disabled and value not in (None, False):
+            if not field.field.disabled and value is not None and value is not False:
                 data[field.name] = 'on' if value is True else value
         return data

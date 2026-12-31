@@ -50,3 +50,11 @@ class RideAdminTests(TestCase):
         # Assert
         self.assertContains(response, 'Choose at least one speed range.')
         self.assertEqual(Ride.objects.get().name, 'A')
+
+    def test_old_rides_without_speed_ranges_can_be_marked_as_removed(self):
+        # Act
+        response = self._submit(**{'ride_set-0-deleted': 'on'})
+
+        # Assert
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(Ride.objects.get().deleted)

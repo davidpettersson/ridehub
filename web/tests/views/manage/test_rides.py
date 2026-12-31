@@ -94,6 +94,35 @@ class RideViewTests(BaseManageTestCase):
         self.assertEqual((ride.name, ride.speed_ranges.count()), ('Renamed', 2))
         self.assertEqual(list(conflict.context['form'].errors), ['name'])
 
+    def test_speed_ranges_follow_what_someone_else_saved(self):
+        # Arrange
+        other = SpeedRange.objects.create(lower_limit=30)
+        url = self._url('ride_edit', self.ride)
+        opened = self._open_form(url)
+        self.ride.speed_ranges.add(other)
+        self._create_registration(self.event, ride=self.ride, speed_range_preference=other)
+
+        # Act
+        response = self.client.post(url, {**opened, 'name': 'Renamed'})
+
+        # Assert
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(set(Ride.objects.get().speed_ranges.all()), {self.speed_range, other})
+
+    def test_order_of_speed_ranges_is_not_a_change(self):
+        # Arrange
+        other = SpeedRange.objects.create(lower_limit=30)
+        self.ride.speed_ranges.add(other)
+        url = self._url('ride_edit', self.ride)
+
+        for order in ([self.speed_range.id, other.id], [other.id, self.speed_range.id]):
+            with self.subTest(order=order):
+                # Act
+                response = self.client.post(url, {**self._open_form(url), 'speed_ranges': order}, follow=True)
+
+                # Assert
+                self.assertContains(response, 'There was nothing to change.')
+
     def test_losing_a_race_shows_a_message(self):
         cases = [('ride_edit', 'update_ride'), ('ride_move', 'move_ride'), ('ride_remove', 'remove_ride')]
         for name, method in cases:

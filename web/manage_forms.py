@@ -122,7 +122,7 @@ class LocalDateTimeField(forms.DateTimeField):
         except forms.ValidationError as error:
             if error.code != 'ambiguous_timezone':
                 raise
-        moment = parse_datetime(value).replace(tzinfo=timezone.get_current_timezone())
+        moment = parse_datetime(value.strip()).replace(tzinfo=timezone.get_current_timezone())
         if timezone.localtime(moment.astimezone(UTC)).replace(tzinfo=None) != moment.replace(tzinfo=None):
             raise forms.ValidationError('This time is skipped that night, because the clocks go forward.')
         return moment
@@ -140,8 +140,10 @@ def _local_datetime_field(label: str, **options) -> LocalDateTimeField:
 class EventForm(EditConflictMixin, BootstrapFormMixin, forms.ModelForm):
     LOCKED_MESSAGE = (
         'Riders registered while you were editing, so nothing was saved and this is locked now. '
+        'The end and the closing time are also back to what they were. '
         'Save again to keep your other changes, or reschedule the event.'
     )
+    RESET_WITH_LOCKED_FIELDS = ('ends_at', 'registration_closes_at')
     SECTIONS = (
         ('What', ('program', 'name', 'description')),
         ('When', ('starts_at', 'ends_at', 'all_day')),

@@ -194,6 +194,6 @@ class RideAdminForm(forms.ModelForm):
 
     def clean_speed_ranges(self):
         speed_ranges = self.cleaned_data['speed_ranges']
-        if not speed_ranges and set(self.changed_data) - {'ordering'}:
+        if not speed_ranges and set(self.changed_data) - {'ordering', 'deleted'}:
             raise ValidationError('Choose at least one speed range. Riders need one to register.')
         return speed_ranges
