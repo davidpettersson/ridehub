@@ -141,6 +141,30 @@ class SimultaneousChangesTests(TransactionTestCase):
                 self.assertCountEqual(results, [None, None, 'full', 'full'])
                 self.assertEqual(event.registration_count, 2)
 
+    def test_a_link_followed_while_staff_add_the_rider_confirms_once(self):
+        for number in range(ROUNDS):
+            with self.subTest(round=number):
+                # Arrange
+                mail.outbox.clear()
+                event = self._create_event()
+                rider = self.riders[0]
+                pending = self._create_registration(event, rider, Registration.STATE_UNVERIFIED)
+                token = TimestampSigner(salt=VERIFICATION_TOKEN_SALT).sign(str(pending.id))
+                user_detail = UserDetail(
+                    first_name='Rider', last_name='Example', email=rider.email, phone='+16135550100')
+
+                # Act
+                added, (_, error) = self._run_together(
+                    lambda: RegistrationService().staff_register(user_detail, self._detail(), event, self.staff),
+                    lambda: RegistrationService().verify_registration(token))
+
+                # Assert
+                self.assertEqual(added is None, error is None)
+                self.assertEqual(
+                    list(event.registration_set.values_list('id', 'state')),
+                    [(pending.id, Registration.STATE_CONFIRMED)])
+                self.assertEqual(len(mail.outbox), 1)
+
     def test_a_withdrawal_wins_from_a_simultaneous_edit(self):
         for number in range(ROUNDS):
             with self.subTest(round=number):
