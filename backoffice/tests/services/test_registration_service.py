@@ -2988,13 +2988,15 @@ class AuditLoggingTestCase(TestCase):
         )
 
         # Act
-        registration = self.service.staff_register(user_detail, registration_detail, self.event, self.staff_user)
+        addition = self.service.staff_register(user_detail, registration_detail, self.event, self.staff_user)
 
         # Assert
         audit_event = AuditEvent.objects.get()
         self.assertEqual(audit_event.actor, self.staff_user)
         self.assertEqual(audit_event.action, 'staff_registered')
-        self.assertEqual(audit_event.target, registration)
+        self.assertEqual(audit_event.target, addition.registration)
+        self.assertFalse(addition.had_signed_up)
+        self.assertIsNone(addition.replaced)
 
     def test_staff_withdraw_creates_audit_event(self):
         # Arrange

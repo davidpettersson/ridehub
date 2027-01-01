@@ -89,6 +89,13 @@ class EventRequirements:
     ask_prospective_member: bool
 
 
+@dataclass(frozen=True)
+class StaffAddition:
+    registration: Registration
+    had_signed_up: bool
+    replaced: RegistrationSnapshot | None
+
+
 class StaffRegistrationChanges(TypedDict, total=False):
     first_name: str
     last_name: str
@@ -162,16 +169,18 @@ class RegistrationService:
 
     def _save_details(self, registration: Registration, event: Event, user: User, user_detail: UserDetail,
                       registration_detail: RegistrationDetail, request_detail: RequestDetail | None,
-                      actor: User | None, transition: Transition[StrEnum]) -> None:
+                      actor: User | None, transition: Transition[StrEnum]) -> RegistrationSnapshot | None:
         self._assign_registration_fields(
             registration, event, user, user_detail, registration_detail, request_detail
         )
         registration.full_clean(exclude=['state'])
+        replaced = None
         if transition.creates:
             registration.save()
         else:
-            self.record_unsaved_changes(registration, actor)
+            replaced = self.record_unsaved_changes(registration, actor)
         self._apply_transition(registration, transition)
+        return replaced
 
     @staticmethod
     def _apply_transition(registration: Registration, transition: Transition[StrEnum]) -> None:
@@ -567,7 +576,7 @@ class RegistrationService:
         self._send_email(registration, transition.email)
 
     def staff_register(self, user_detail: UserDetail, registration_detail: RegistrationDetail,
-                       event: Event, staff_user: User) -> Registration | None:
+                       event: Event, staff_user: User) -> StaffAddition | None:
         user = self.user_service.find_by_email_or_create(user_detail, update_existing=True)
 
         with transaction.atomic():
@@ -587,7 +596,7 @@ class RegistrationService:
                 return None
 
             registration = self._choose_registration(active, transition)
-            self._save_details(
+            replaced = self._save_details(
                 registration, event, user, user_detail, registration_detail, None, staff_user, transition)
 
         logger.info(
@@ -599,7 +608,7 @@ class RegistrationService:
             staff_user, 'staff_registered' if transition.creates else 'staff_confirmed', target=registration)
 
         self._send_email(registration, transition.email)
-        return registration
+        return StaffAddition(registration, had_signed_up=not transition.creates, replaced=replaced)
 
     def _field_has_changed(self, registration: Registration, field_name: str, value: object) -> bool:
         current: object = getattr(registration, field_name)
@@ -624,14 +633,13 @@ class RegistrationService:
         snapshot.save()
         return snapshot
 
-    def record_unsaved_changes(self, registration: Registration, actor: User | None) -> None:
+    def record_unsaved_changes(self, registration: Registration, actor: User | None) -> RegistrationSnapshot | None:
         saved = Registration.objects.get(pk=registration.pk)
         changed_fields = [
             field_name for field_name in RegistrationSnapshot.SNAPSHOT_FIELDS
             if self._field_has_changed(saved, field_name, getattr(registration, field_name))
         ]
-        if changed_fields:
-            self._create_snapshot(saved, actor, changed_fields)
+        return self._create_snapshot(saved, actor, changed_fields) if changed_fields else None
 
     def _apply_registration_changes(self, registration: Registration, actor: User,
                                     action: str, fields: Mapping[str, object]) -> list[str]:

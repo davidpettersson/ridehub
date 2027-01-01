@@ -3,6 +3,9 @@
 {% block title %}Manage {{ event.name }}{% endblock %}
 {% block content %}
 <div class="mb-4" hx-history="false">
+    {% for message in messages %}
+    <div class="alert {% if message.level_tag == 'warning' %}alert-warning{% elif message.level_tag == 'error' %}alert-danger{% else %}alert-success{% endif %}" role="status">{{ message }}</div>
+    {% endfor %}
     <div class="mb-4 d-flex flex-wrap gap-2 align-items-center">
         <a href="{% url 'event_detail' event.id %}" class="btn btn-outline-secondary btn-sm rounded-pill d-inline-flex align-items-center">
             <i class="bi bi-arrow-left me-2"></i> Back to event
