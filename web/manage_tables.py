@@ -1,5 +1,5 @@
 import django_tables2 as tables
-from django.db.models import QuerySet
+from django.db.models import F, QuerySet
 from django.http import HttpRequest
 from django.utils.html import format_html
 from django.utils.safestring import SafeString
@@ -16,11 +16,20 @@ def _badge(label: str, style: str = '') -> SafeString:
     return format_html('<span class="badge manage-state {}">{}</span>', style, label)
 
 
+def _order_empty_last(records: QuerySet, field: str, is_descending: bool) -> tuple[QuerySet, bool]:
+    value = F(field)
+    ordering = value.desc(nulls_last=True) if is_descending else value.asc(nulls_last=True)
+    return records.order_by(ordering, 'name', 'id'), True
+
+
 class ManageTable(tables.Table):
     @classmethod
     def for_request(cls, request: HttpRequest, records: QuerySet, per_page: int | None = None) -> 'ManageTable':
         table = cls(records, template_name='web/manage/_table.html', attrs={'class': 'table mb-0'})
-        RequestConfig(request, paginate={'per_page': per_page} if per_page else False).configure(table)
+        RequestConfig(request, paginate=False).configure(table)
+        if per_page:
+            table.paginate(per_page=per_page)
+            table.page = table.paginator.get_page(request.GET.get('page'))
         return table
 
 
@@ -61,12 +70,17 @@ class EventTable(ManageTable):
 class RouteTable(ManageTable):
     name = tables.Column(
         verbose_name='Route', linkify=('manage:route_edit', [tables.A('pk')]), order_by=('name', 'id'), attrs=NAME)
-    distance = tables.Column(order_by=('distance', 'name', 'id'), attrs=NOWRAP)
-    elevation_gain = tables.Column(
-        verbose_name='Elevation gain', order_by=('elevation_gain', 'name', 'id'), attrs=NOWRAP)
+    distance = tables.Column(attrs=NOWRAP)
+    elevation_gain = tables.Column(verbose_name='Elevation gain', attrs=NOWRAP)
     upcoming_events = tables.Column(
         verbose_name='Upcoming events', order_by=('upcoming_events', 'name', 'id'), attrs=NOWRAP)
     status = tables.Column(empty_values=(), order_by=('deleted', 'archived', 'name', 'id'))
+
+    def order_distance(self, queryset: QuerySet, is_descending: bool) -> tuple[QuerySet, bool]:
+        return _order_empty_last(queryset, 'distance', is_descending)
+
+    def order_elevation_gain(self, queryset: QuerySet, is_descending: bool) -> tuple[QuerySet, bool]:
+        return _order_empty_last(queryset, 'elevation_gain', is_descending)
 
     def render_distance(self, value: int) -> str:
         return f'{value} km' if value else self.default

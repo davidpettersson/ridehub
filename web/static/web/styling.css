@@ -501,6 +501,12 @@ button.meta-pill:focus-visible {
   min-width: 8rem;
 }
 
+.manage-name a {
+  display: block;
+  margin: -0.5rem;
+  padding: 0.5rem;
+}
+
 .manage-when {
   min-width: 8.5rem;
 }

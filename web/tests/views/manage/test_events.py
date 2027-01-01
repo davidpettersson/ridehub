@@ -162,6 +162,46 @@ class ManageEventListTests(BaseManageTestCase):
         self.assertContains(response, 'aria-sort=', count=1)
         self.assertRegex(response.content.decode(), r'<th class="[^"]*\bdesc\b[^"]*" scope="col" aria-sort="descending">')
 
+    def test_filtering_keeps_the_sorting(self):
+        # Arrange
+        self._create_event()
+
+        # Act & Assert
+        self.assertContains(
+            self.client.get(self.url, {'sort': '-name'}), '<input type="hidden" name="sort" value="-name">', html=True)
+        self.assertNotContains(self.client.get(self.url), 'name="sort"')
+
+    def test_page_size_cannot_be_changed(self):
+        # Arrange
+        for number in range(30):
+            self._create_event(name=f'Ride {number:02}', days=number + 1)
+
+        # Act & Assert
+        for per_page in ('-5', '0', '1000000', 'x'):
+            with self.subTest(per_page=per_page):
+                self.assertEqual(len(self._names(per_page=per_page)), 25)
+
+    def test_events_that_sort_the_same_appear_once_across_pages(self):
+        # Arrange
+        starts_at = self.now + timedelta(days=3)
+        for number in range(30):
+            self._create_event(name=f'Ride {number:02}')
+        Event.objects.update(starts_at=starts_at)
+
+        # Act & Assert
+        for sort in ('program', '-program', 'state', '-registered'):
+            with self.subTest(sort=sort):
+                names = self._names(sort=sort) + self._names(sort=sort, page=2)
+                self.assertEqual(sorted(names), [f'Ride {number:02}' for number in range(30)])
+
+    def test_program_is_shown_with_its_emoji(self):
+        # Arrange
+        Program.objects.update(emoji='🚴')
+        self._create_event()
+
+        # Act & Assert
+        self.assertEqual(self._get_cells('program'), ['🚴 Sunday Rides'])
+
     def test_unknown_sort_is_ignored(self):
         # Arrange
         self._create_event(name='Later', days=9)

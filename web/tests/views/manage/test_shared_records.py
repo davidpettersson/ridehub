@@ -322,6 +322,7 @@ class ArchiveRecordTests(BaseSharedRecordTestCase):
 
     def test_lists_sort_by_every_offered_column(self):
         # Arrange
+        Route.objects.update(elevation_gain=100)
         Route.objects.create(name='Alpine Climb', distance=90, elevation_gain=800)
         Program.objects.create(name='Autumn Tours', emoji='🍂')
         SpeedRange.objects.create(lower_limit=10)
@@ -351,6 +352,39 @@ class ArchiveRecordTests(BaseSharedRecordTestCase):
 
         # Assert
         self.assertEqual((row.get_cell('distance'), row.get_cell('elevation_gain')), ('—', '—'))
+
+    def test_routes_without_measurements_sort_last(self):
+        # Arrange
+        Route.objects.all().delete()
+        for name, value in (('Unknown', None), ('Short', 20), ('Long', 90)):
+            Route.objects.create(name=name, distance=value, elevation_gain=value)
+        cases = [
+            ('distance', ['Short', 'Long', 'Unknown']),
+            ('-distance', ['Long', 'Short', 'Unknown']),
+            ('elevation_gain', ['Short', 'Long', 'Unknown']),
+            ('-elevation_gain', ['Long', 'Short', 'Unknown']),
+        ]
+        for sort, expected in cases:
+            with self.subTest(sort=sort):
+                # Act
+                table = self.client.get(self._url('route_list'), {'sort': sort}).context['table']
+
+                # Assert
+                self.assertEqual([row.record.name for row in table.rows], expected)
+
+    def test_lists_show_what_is_special_about_a_record(self):
+        # Arrange
+        Route.objects.create(name='Gone', deleted=True)
+        Program.objects.update(description='Every Sunday', emoji='🚴')
+
+        # Act
+        routes = self.client.get(self._url('route_list'), {'show': 'archived'})
+        programs = self.client.get(self._url('program_list'))
+
+        # Assert
+        self.assertContains(routes, '>Gone from Ride with GPS</span>')
+        self.assertContains(programs, 'Every Sunday')
+        self.assertContains(programs, '>🚴 Sunday Rides</a>')
 
     def test_empty_lists_say_so(self):
         # Act & Assert
