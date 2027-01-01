@@ -106,6 +106,17 @@ class EventManagementServiceTests(TestCase):
         # Assert
         self.assertEqual([entry.description for entry in history], ['Cancelled', 'Edited', 'Edited'])
 
+    def test_history_names_the_changed_fields_even_when_one_no_longer_exists(self):
+        # Arrange
+        event = self._create_event()
+        AuditService().log(self.user, 'updated', target=event, details={'fields': ['former_field', 'location_url']})
+
+        # Act
+        history = self.service.fetch_history(event)
+
+        # Assert
+        self.assertEqual([entry.description for entry in history], ['Edited: former_field, Location URL'])
+
     def test_history_includes_deleted_rides(self):
         # Arrange
         event, other = self._create_event(), self._create_event('Other')

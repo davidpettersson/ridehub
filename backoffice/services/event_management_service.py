@@ -136,7 +136,7 @@ class EventManagementService:
         fields = audit_event.details.get('fields')
         if fields:
             labels = {field.name: str(field.verbose_name) for field in Event._meta.fields}
-            return f'{label}: {", ".join(labels[name] for name in fields)}'
+            return f'{label}: {", ".join(labels.get(name, name) for name in fields)}'
         if audit_event.target_content_type_id == ride_type.id:
             ride_id = audit_event.target_object_id
             name = (ride_names.get(ride_id) if ride_id else None) or audit_event.details.get('name')
