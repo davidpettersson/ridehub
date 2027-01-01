@@ -5,7 +5,7 @@ from django.contrib.auth.models import User
 from django.contrib.contenttypes.models import ContentType
 
 from audit.models import AuditEvent
-from backoffice.models import Registration
+from backoffice.models import Registration, RegistrationSnapshot
 
 STAFF_REGISTERED = 'staff_registered'
 STAFF_CONFIRMED = 'staff_confirmed'
@@ -57,12 +57,14 @@ class RegistrationHistoryService:
         return [
             RegistrationHistoryEntry(
                 snapshot.superseded_at,
-                'Changed ' + ', '.join(
-                    self._describe_field(name, snapshot, successor) for name in snapshot.changed_fields),
+                f'Changed {self.describe_change(snapshot, successor)}',
                 snapshot.actor,
             )
             for snapshot, successor in zip(snapshots, [*snapshots[1:], registration])
         ]
+
+    def describe_change(self, before: RegistrationSnapshot, after: RegistrationSnapshot | Registration) -> str:
+        return ', '.join(self._describe_field(name, before, after) for name in before.changed_fields)
 
     def _describe_withdrawal(self, registration: Registration) -> list[RegistrationHistoryEntry]:
         withdrawals = self._fetch_audit_events(registration, WITHDRAWAL_LABELS)

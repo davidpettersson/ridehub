@@ -1,11 +1,13 @@
 import logging
 from functools import wraps
 
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.html import format_html
 from django.views.decorators.cache import never_cache
 from django_tables2 import RequestConfig
 
@@ -14,7 +16,7 @@ from backoffice.services.contact_access_service import ContactAccessService
 from backoffice.services.management_access_service import ManagementAccessService
 from backoffice.services.registration_history_service import RegistrationHistoryService
 from backoffice.services.registration_service import (
-    EventChangedError, EventClosedError, RegistrationDetail, RegistrationService,
+    EventChangedError, EventClosedError, RegistrationDetail, RegistrationService, StaffAddition,
 )
 from backoffice.services.user_service import UserDetail
 from web.filters import RegistrationFilter
@@ -35,6 +37,22 @@ def _registration_management(view):
         return view(request, *args, **kwargs)
 
     return never_cache(login_required(wrapper))
+
+
+def _explain_addition(request: HttpRequest, addition: StaffAddition) -> None:
+    if not addition.had_signed_up:
+        return
+
+    if addition.replaced is None:
+        messages.success(request, 'This rider had already signed up with the same details. They are confirmed now.')
+        return
+
+    messages.warning(request, format_html(
+        'This rider had already signed up. They are confirmed now, and what you entered replaced their answers: {}. '
+        '<a href="{}" class="alert-link">See the history</a>',
+        RegistrationHistoryService().describe_change(addition.replaced, addition.registration),
+        reverse('staff_registration_history', args=[addition.registration.event_id, addition.registration.id]),
+    ))
 
 
 @_registration_management
@@ -145,6 +163,7 @@ def staff_registration_add(request: HttpRequest, event_id: int) -> HttpResponse:
                     form.add_error(None, "This person already has an active registration for this event.")
 
             if result is not None:
+                _explain_addition(request, result)
                 return redirect('event_registrations_manage', event_id=event.id)
     else:
         form = StaffRegistrationForm(event=event)

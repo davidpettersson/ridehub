@@ -582,6 +582,66 @@ class StaffAddTests(BaseManageTestCase):
         self.assertIn('Confirmed for', mail.outbox[0].subject)
         self.assertContains(link, 'already been verified')
 
+    def test_staff_are_told_which_answers_they_replaced(self):
+        # Arrange
+        self.client.force_login(self.staff_user)
+        pending = self._create_pending_registration()
+        Registration.objects.filter(pk=pending.pk).update(ride_leader_preference='y')
+        Event.objects.filter(pk=self.event.pk).update(ride_leaders_wanted=True)
+        Ride.objects.filter(pk=self.ride.pk).update(name='<b>Long</b>')
+        other_ride = Ride.objects.create(event=self.event, route=self.route, name='Short', ordering=2)
+        other_ride.speed_ranges.add(self.speed_range)
+
+        # Act
+        add = self._add_regular_user(ride=other_ride.id, phone='+16135550199')
+        response = self.client.get(add.url)
+        later = self.client.get(add.url)
+
+        # Assert
+        self.assertContains(response, 'This rider had already signed up.')
+        self.assertContains(response, 'phone, ride from “&lt;b&gt;Long&lt;/b&gt;” to “Short”, ride leader from yes to no')
+        self.assertContains(response, 'class="alert-link">See the history</a>')
+        self.assertContains(
+            response, f'href="{reverse("staff_registration_history", args=[self.event.id, pending.id])}" class="alert-link"')
+        self.assertNotContains(later, 'had already signed up')
+
+    def test_answers_the_event_does_not_ask_for_are_kept(self):
+        # Arrange
+        self.client.force_login(self.staff_user)
+        pending = self._create_pending_registration()
+        Registration.objects.filter(pk=pending.pk).update(ride_leader_preference='y')
+
+        # Act
+        response = self.client.get(self._add_regular_user().url)
+
+        # Assert
+        self.assertContains(response, 'signed up with the same details.')
+        self.assertEqual(Registration.objects.get(pk=pending.pk).ride_leader_preference, 'y')
+
+    def test_staff_are_told_when_nothing_was_replaced(self):
+        # Arrange
+        self.client.force_login(self.staff_user)
+        pending = self._create_pending_registration()
+        Registration.objects.filter(pk=pending.pk).update(ride_leader_preference='n')
+
+        # Act
+        response = self.client.get(self._add_regular_user().url)
+
+        # Assert
+        self.assertContains(response, 'signed up with the same details. They are confirmed now.')
+        self.assertNotContains(response, 'replaced')
+
+    def test_adding_a_new_rider_says_nothing_about_replacing(self):
+        # Arrange
+        self.client.force_login(self.staff_user)
+
+        # Act
+        response = self.client.get(self._add_regular_user().url)
+
+        # Assert
+        self.assertContains(response, 'Regular')
+        self.assertNotContains(response, 'already signed up')
+
     def test_history_shows_who_confirmed_the_rider(self):
         # Arrange
         self.client.force_login(self.staff_user)
