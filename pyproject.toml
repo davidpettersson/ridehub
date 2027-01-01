@@ -36,3 +36,31 @@ dependencies = [
     "mcp~=2.3.0",
     "uvicorn-worker~=0.4.0",
 ]
+
+[dependency-groups]
+dev = [
+    "django-stubs[compatible-mypy]~=6.1.4",
+]
+
+[tool.mypy]
+files = [
+    "audit/services.py",
+    "backoffice/services/registration_service.py",
+    "backoffice/services/registration_transitions.py",
+    "backoffice/tests/services/test_registration_model.py",
+    "backoffice/tests/services/test_registration_transitions.py",
+]
+plugins = ["mypy_django_plugin.main"]
+strict = true
+ignore_missing_imports = true
+follow_imports = "silent"
+
+[[tool.mypy.overrides]]
+module = "backoffice.tests.*"
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+check_untyped_defs = true
+
+[tool.django-stubs]
+django_settings_module = "ridehub.settings"

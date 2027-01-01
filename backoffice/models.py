@@ -352,6 +352,10 @@ class Event(models.Model):
         return timezone.now() < closes_at
 
     @property
+    def has_started(self) -> bool:
+        return timezone.now() >= self.starts_at
+
+    @property
     def registrations_available(self) -> bool:
         if not self.registration_enabled:
             return False
@@ -828,6 +832,9 @@ class UserMembershipNumber(models.Model):
 
 
 class Registration(models.Model):
+    editable: bool
+    withdrawable: bool
+
     class RideLeaderPreference(models.TextChoices):
         YES = 'y', 'Yes'
         NO = 'n', 'No'
