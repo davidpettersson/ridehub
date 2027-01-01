@@ -84,8 +84,8 @@ class Program(models.Model):
         ordering = ['name']
 
 
-class EventQuerySet(models.QuerySet):
-    def not_archived(self):
+class EventQuerySet(models.QuerySet['Event']):
+    def not_archived(self) -> 'EventQuerySet':
         return self.exclude(state=Event.STATE_ARCHIVED)
 
 
@@ -376,7 +376,7 @@ class Event(models.Model):
     def __str__(self):
         return self.name
 
-    def clean(self):
+    def clean(self) -> None:
         super().clean()
 
         refuse_far_off_dates(self, 'starts_at', 'ends_at')
@@ -689,7 +689,7 @@ class SpeedRange(models.Model):
         ordering = ['lower_limit']
 
 
-class RideQuerySet(models.QuerySet):
+class RideQuerySet(models.QuerySet['Ride']):
     def active(self) -> 'RideQuerySet':
         return self.filter(deleted=False)
 

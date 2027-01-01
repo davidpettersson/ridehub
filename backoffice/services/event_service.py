@@ -1,5 +1,7 @@
 import logging
+from collections.abc import Collection, Iterable, Mapping
 from datetime import date, datetime, timedelta
+from typing import Any
 
 from django.contrib.auth.models import User
 from django.db import transaction
@@ -43,7 +45,7 @@ STATE_TRANSITIONS = {
 
 
 class EventService:
-    def __init__(self):
+    def __init__(self) -> None:
         self.audit_service = AuditService()
         self.notification_service = EventNotificationService()
 
@@ -129,8 +131,11 @@ class EventService:
         })
         new_event.name = new_name
         new_event.starts_at = self._shift_days(source_event.starts_at, day_shift)
-        new_event.ends_at = self._shift_days(source_event.ends_at, day_shift)
-        new_event.registration_closes_at = self._shift_days(source_event.registration_closes_at, day_shift)
+        new_event.ends_at = self._shift_days(source_event.ends_at, day_shift) if source_event.ends_at else None
+        new_event.registration_closes_at = (
+            self._shift_days(source_event.registration_closes_at, day_shift)
+            if source_event.registration_closes_at else None
+        )
 
         if source_event.state in (Event.STATE_DRAFT, Event.STATE_ANNOUNCED, Event.STATE_LIVE):
             new_event.state = source_event.state
@@ -146,15 +151,13 @@ class EventService:
         return new_event
 
     @staticmethod
-    def _shift_days(moment: datetime | None, days: timedelta) -> datetime | None:
-        if moment is None:
-            return None
+    def _shift_days(moment: datetime, days: timedelta) -> datetime:
         return timezone.make_aware(timezone.localtime(moment).replace(tzinfo=None) + days)
 
     def has_registrations(self, event: Event) -> bool:
         return event.registration_set.exclude(state=Registration.STATE_WITHDRAWN).exists()
 
-    def create_event(self, values: dict, actor: User) -> Event:
+    def create_event(self, values: Mapping[str, Any], actor: User) -> Event:
         event = Event(**values)
         event.state = Event.STATE_DRAFT
 
@@ -165,7 +168,7 @@ class EventService:
 
         return event
 
-    def update_event(self, event: Event, changes: dict, actor: User) -> None:
+    def update_event(self, event: Event, changes: Mapping[str, object], actor: User) -> None:
         if not changes:
             return
 
@@ -273,17 +276,17 @@ class EventService:
     def fetch_forecast(self, event: Event) -> Forecast | None:
         return self.fetch_forecasts([event]).get(event.id)
 
-    def fetch_forecasts(self, events) -> dict:
+    def fetch_forecasts(self, events: Iterable[Event]) -> dict[int, Forecast]:
         windows_by_event_id = self._windows_by_event_id(events)
         forecasts_by_window = ForecastService().get_forecasts_for_windows(windows_by_event_id.values())
 
         return {
-            event_id: forecasts_by_window[window]
+            event_id: forecast
             for event_id, window in windows_by_event_id.items()
-            if forecasts_by_window[window]
+            if (forecast := forecasts_by_window[window])
         }
 
-    def refresh_forecasts(self, events) -> int:
+    def refresh_forecasts(self, events: Collection[Event]) -> int:
         windows_by_event_id = self._windows_by_event_id(events)
         skipped = len(events) - len(windows_by_event_id)
         logger.info(
@@ -295,14 +298,14 @@ class EventService:
         return len({forecast.pk for forecast in forecasts_by_window.values() if forecast})
 
     @staticmethod
-    def _windows_by_event_id(events) -> dict:
+    def _windows_by_event_id(events: Iterable[Event]) -> dict[int, tuple[datetime, datetime]]:
         return {
             event.id: (event.starts_at, event.starts_at + event.duration)
             for event in events
             if not event.virtual
         }
 
-    def fetch_forecast_history(self, event: Event) -> QuerySet:
+    def fetch_forecast_history(self, event: Event) -> QuerySet[Forecast]:
         if event.virtual:
             return Forecast.objects.none()
         latitude, longitude = YOW_LOCATION

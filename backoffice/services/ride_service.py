@@ -1,3 +1,6 @@
+from collections.abc import Collection, Mapping
+from typing import Any
+
 from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models import Max, QuerySet
@@ -7,10 +10,10 @@ from backoffice.models import Event, Registration, RegistrationSnapshot, Ride, S
 
 
 class RideService:
-    def __init__(self):
+    def __init__(self) -> None:
         self.audit_service = AuditService()
 
-    def create_ride(self, ride: Ride, speed_ranges, actor: User) -> Ride:
+    def create_ride(self, ride: Ride, speed_ranges: Collection[SpeedRange], actor: User) -> Ride:
         with transaction.atomic():
             self._lock_event(ride)
             ride.ordering = self._next_position(ride.event)
@@ -21,7 +24,7 @@ class RideService:
 
         return ride
 
-    def update_ride(self, ride: Ride, changes: dict, actor: User) -> None:
+    def update_ride(self, ride: Ride, changes: Mapping[str, Any], actor: User) -> None:
         if not changes:
             return
 
@@ -68,7 +71,7 @@ class RideService:
     def is_last_ride(self, ride: Ride) -> bool:
         return not ride.event.active_rides.exclude(pk=ride.pk).exists()
 
-    def _set_speed_ranges(self, ride: Ride, speed_ranges) -> None:
+    def _set_speed_ranges(self, ride: Ride, speed_ranges: Collection[SpeedRange]) -> None:
         kept = {speed_range.pk for speed_range in speed_ranges}
         if not kept:
             raise ValueError('A ride needs at least one speed range.')

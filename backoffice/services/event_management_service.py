@@ -95,7 +95,7 @@ class EventManagementService:
         )
 
     @staticmethod
-    def _count_per_event(queryset: QuerySet) -> Coalesce:
+    def _count_per_event(queryset: QuerySet[Registration] | QuerySet[Ride]) -> Coalesce:
         counts = queryset.filter(event=OuterRef('pk')).order_by().values('event').annotate(total=Count('pk'))
         return Coalesce(Subquery(counts.values('total')), 0)
 
@@ -135,9 +135,10 @@ class EventManagementService:
         label = HISTORY_LABELS[audit_event.action]
         fields = audit_event.details.get('fields')
         if fields:
-            names = [Event._meta.get_field(name).verbose_name for name in fields]
-            return f'{label}: {", ".join(names)}'
+            labels = {field.name: str(field.verbose_name) for field in Event._meta.fields}
+            return f'{label}: {", ".join(labels.get(name, name) for name in fields)}'
         if audit_event.target_content_type_id == ride_type.id:
-            name = ride_names.get(audit_event.target_object_id) or audit_event.details.get('name')
+            ride_id = audit_event.target_object_id
+            name = (ride_names.get(ride_id) if ride_id else None) or audit_event.details.get('name')
             return f'{label} ride “{name}”'
         return label

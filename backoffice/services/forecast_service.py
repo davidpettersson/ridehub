@@ -1,5 +1,6 @@
 import logging
 import math
+from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone as datetime_timezone
 from decimal import Decimal
 from functools import reduce
@@ -232,7 +233,8 @@ class ForecastService:
             return None
         return self._fetch_and_store(latitude, longitude, window_for(starts_at, ends_at, now))
 
-    def refresh_forecasts_for_windows(self, windows, now=None) -> dict:
+    def refresh_forecasts_for_windows(self, windows: Iterable[tuple[datetime, datetime]], now: datetime | None = None,
+                                      ) -> dict[tuple[datetime, datetime], Forecast | None]:
         now = now or timezone.now()
         latitude, longitude = YOW_LOCATION
 
@@ -267,7 +269,8 @@ class ForecastService:
         window = (starts_at, ends_at or starts_at + timedelta(hours=1))
         return self.get_forecasts_for_windows([window])[window]
 
-    def get_forecasts_for_windows(self, windows, now=None) -> dict:
+    def get_forecasts_for_windows(self, windows: Iterable[tuple[datetime, datetime]],
+                                  now: datetime | None = None) -> dict[tuple[datetime, datetime], Forecast | None]:
         now = now or timezone.now()
 
         snapped_by_window = {
@@ -302,8 +305,8 @@ class ForecastService:
             for forecast in candidates
         }
 
-    def get_forecast_history(self, latitude: Decimal, longitude: Decimal, starts_at,
-                             ends_at=None) -> QuerySet:
+    def get_forecast_history(self, latitude: Decimal, longitude: Decimal, starts_at: datetime,
+                             ends_at: datetime | None = None) -> QuerySet[Forecast]:
         window = raw_window(starts_at, ends_at)
 
         return Forecast.objects.with_readings().filter(
