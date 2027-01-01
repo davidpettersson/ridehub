@@ -1,0 +1,11 @@
+{% load django_tables2 %}
+{% if table.rows|length %}
+<div class="card shadow-sm">
+    <div class="p-3">
+        <div class="overflow-auto position-relative">{% render_table table %}</div>
+    </div>
+</div>
+{% include 'web/manage/_pages.html' with page=table.page %}
+{% else %}
+<div class="py-5 text-center text-muted">{{ empty }}</div>
+{% endif %}

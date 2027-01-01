@@ -92,7 +92,8 @@ class SharedRecordTests(BaseSharedRecordTestCase):
 
                 # Assert
                 self.assertContains(response, '1 upcoming event</strong>')
-                self.assertContains(self.client.get(self._url(f'{kind}_list')), '1 upcoming event')
+                table = self.client.get(self._url(f'{kind}_list')).context['table']
+                self.assertEqual([row.get_cell('upcoming_events') for row in table.rows], [1])
         self.assertContains(response, "1 registered rider chose it and won't be told.")
 
     def test_saving_without_changes_records_nothing(self):
@@ -319,6 +320,76 @@ class ArchiveRecordTests(BaseSharedRecordTestCase):
         self.assertRedirects(response, self._url('program_edit', self.program))
         self.assertFalse(Program.objects.get().archived)
 
+    def test_lists_sort_by_every_offered_column(self):
+        # Arrange
+        Route.objects.update(elevation_gain=100)
+        Route.objects.create(name='Alpine Climb', distance=90, elevation_gain=800)
+        Program.objects.create(name='Autumn Tours', emoji='🍂')
+        SpeedRange.objects.create(lower_limit=10)
+        for number in range(2):
+            Announcement.objects.create(
+                title=f'Notice {number}', text='x', begin_at=self.now, end_at=self.now + timedelta(days=number))
+
+        for kind in ('route', 'announcement', 'program', 'speed_range'):
+            url = self._url(f'{kind}_list')
+            for column in [column.name for column in self.client.get(url).context['table'].columns if column.orderable]:
+                with self.subTest(kind=kind, column=column):
+                    # Act
+                    ascending, descending = (
+                        [row.record.pk for row in self.client.get(url, {'sort': sort}).context['table'].rows]
+                        for sort in (column, f'-{column}'))
+
+                    # Assert
+                    self.assertEqual(len(ascending), 2)
+                    self.assertEqual(ascending, descending[::-1])
+
+    def test_missing_route_measurements_show_a_dash(self):
+        # Arrange
+        Route.objects.update(distance=None, elevation_gain=None)
+
+        # Act
+        row = self.client.get(self._url('route_list')).context['table'].rows[0]
+
+        # Assert
+        self.assertEqual((row.get_cell('distance'), row.get_cell('elevation_gain')), ('—', '—'))
+
+    def test_routes_without_measurements_sort_last(self):
+        # Arrange
+        Route.objects.all().delete()
+        for name, value in (('Unknown', None), ('Short', 20), ('Long', 90)):
+            Route.objects.create(name=name, distance=value, elevation_gain=value)
+        cases = [
+            ('distance', ['Short', 'Long', 'Unknown']),
+            ('-distance', ['Long', 'Short', 'Unknown']),
+            ('elevation_gain', ['Short', 'Long', 'Unknown']),
+            ('-elevation_gain', ['Long', 'Short', 'Unknown']),
+        ]
+        for sort, expected in cases:
+            with self.subTest(sort=sort):
+                # Act
+                table = self.client.get(self._url('route_list'), {'sort': sort}).context['table']
+
+                # Assert
+                self.assertEqual([row.record.name for row in table.rows], expected)
+
+    def test_lists_show_what_is_special_about_a_record(self):
+        # Arrange
+        Route.objects.create(name='Gone', deleted=True)
+        Program.objects.update(description='Every Sunday', emoji='🚴')
+
+        # Act
+        routes = self.client.get(self._url('route_list'), {'show': 'archived'})
+        programs = self.client.get(self._url('program_list'))
+
+        # Assert
+        self.assertContains(routes, '>Gone from Ride with GPS</span>')
+        self.assertContains(programs, 'Every Sunday')
+        self.assertContains(programs, '>🚴 Sunday Rides</a>')
+
+    def test_empty_lists_say_so(self):
+        # Act & Assert
+        self.assertContains(self.client.get(self._url('announcement_list')), 'There are no announcements yet.')
+
     def test_routes_are_searched_and_archived_ones_hidden(self):
         # Arrange
         Route.objects.create(name='Old Loop', archived=True)
@@ -432,7 +503,7 @@ class AnnouncementTests(BaseSharedRecordTestCase):
         for label in ('Showing now', 'Planned', 'Over'):
             with self.subTest(label=label):
                 self.assertContains(response, f'>{label}</span>', count=1)
-        self.assertEqual([record.title for record in response.context['records']], ['Later', 'Now', 'Earlier'])
+        self.assertEqual([row.record.title for row in response.context['table'].rows], ['Later', 'Now', 'Earlier'])
 
     def test_announcement_is_deleted(self):
         # Arrange
