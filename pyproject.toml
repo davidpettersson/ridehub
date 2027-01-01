@@ -45,8 +45,13 @@ dev = [
 [tool.mypy]
 files = [
     "audit/services.py",
+    "backoffice/services/email_service.py",
+    "backoffice/services/event_management_service.py",
+    "backoffice/services/event_notification_service.py",
+    "backoffice/services/event_service.py",
     "backoffice/services/registration_service.py",
     "backoffice/services/registration_transitions.py",
+    "backoffice/services/ride_service.py",
     "backoffice/tests/services/test_registration_model.py",
     "backoffice/tests/services/test_registration_transitions.py",
 ]

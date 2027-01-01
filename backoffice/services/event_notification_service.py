@@ -41,7 +41,7 @@ class NotificationSummary:
 
 
 class EventNotificationService:
-    def __init__(self):
+    def __init__(self) -> None:
         self.email_service = EmailService()
 
     def create_notifications(self, event: Event, kind: str) -> int:
