@@ -14,7 +14,11 @@ class ManageEventListTests(BaseManageTestCase):
         self.url = reverse('manage:event_list')
 
     def _names(self, **params):
-        return [event.name for event in self.client.get(self.url, params).context['page']]
+        return [row.record.name for row in self.client.get(self.url, params).context['table'].paginated_rows]
+
+    def _get_cells(self, column):
+        table = self.client.get(self.url).context['table']
+        return [row.get_cell(column) for row in table.paginated_rows]
 
     def test_index_leads_to_the_event_list(self):
         # Act & Assert
@@ -44,12 +48,14 @@ class ManageEventListTests(BaseManageTestCase):
     def test_explains_how_riders_register(self):
         # Arrange
         cases = [
-            ({'registration_enabled': False}, 0, 'Registration off', False),
-            ({'registration_enabled': False}, 2, 'Registration off', True),
-            ({'external_registration_url': 'https://example.com/r'}, 0, 'External registration', False),
-            ({'external_registration_url': 'https://example.com/r'}, 2, 'External registration', True),
+            ({}, 0, '0'),
+            ({'registration_limit': 12}, 2, '2 of 12'),
+            ({'registration_enabled': False}, 0, 'Off'),
+            ({'registration_enabled': False}, 2, '2 · Off'),
+            ({'external_registration_url': 'https://example.com/r'}, 0, 'External'),
+            ({'external_registration_url': 'https://example.com/r'}, 2, '2 · External'),
         ]
-        for fields, riders, label, shows_count in cases:
+        for fields, riders, expected in cases:
             with self.subTest(fields=fields, riders=riders):
                 Registration.objects.all().delete()
                 Event.objects.all().delete()
@@ -58,11 +64,10 @@ class ManageEventListTests(BaseManageTestCase):
                     self._create_registration(event, number)
 
                 # Act
-                response = self.client.get(self.url)
+                cells = self._get_cells('registered')
 
                 # Assert
-                self.assertContains(response, label)
-                self.assertContains(response, f'{riders} registered', count=int(shows_count))
+                self.assertEqual(cells, [expected])
 
     def test_says_when_there_is_nothing_to_show(self):
         # Act & Assert
@@ -118,11 +123,54 @@ class ManageEventListTests(BaseManageTestCase):
         self._create_registration(event, 3, state=Registration.STATE_WITHDRAWN)
 
         # Act
-        response = self.client.get(self.url)
+        registered, rides = self._get_cells('registered'), self._get_cells('rides')
 
         # Assert
-        self.assertContains(response, '2/12 registered')
-        self.assertContains(response, '2 rides')
+        self.assertEqual(registered, ['2 of 12'])
+        self.assertEqual(rides, [2])
+
+    def test_every_column_sorts_both_ways(self):
+        # Arrange
+        other_program = Program.objects.create(name='Autumn Tours')
+        first = self._create_event(name='A', days=5, program=other_program, state=Event.STATE_DRAFT)
+        second = self._create_event(name='B', days=9)
+        self._create_ride(second)
+        self._create_registration(second)
+        for column in ('name', 'starts_at', 'program', 'registered', 'rides', 'state'):
+            with self.subTest(column=column):
+                # Act
+                ascending, descending = self._names(sort=column), self._names(sort=f'-{column}')
+
+                # Assert
+                self.assertEqual(ascending, [first.name, second.name])
+                self.assertEqual(descending, [second.name, first.name])
+
+    def test_sorting_starts_at_the_first_page_and_keeps_the_filters(self):
+        # Arrange
+        for number in range(30):
+            self._create_event(name=f'Ride {number:02}', days=number + 1)
+
+        # Act
+        response = self.client.get(self.url, {'q': 'ride', 'sort': '-name', 'page': 2})
+
+        # Assert
+        self.assertEqual(
+            [row.record.name for row in response.context['table'].paginated_rows],
+            [f'Ride {number:02}' for number in range(4, -1, -1)])
+        self.assertContains(response, 'href="?q=ride&amp;sort=name"')
+        self.assertContains(response, '?q=ride&amp;sort=-name&amp;page=1">Previous</a>')
+        self.assertContains(response, 'aria-sort=', count=1)
+        self.assertRegex(response.content.decode(), r'<th class="[^"]*\bdesc\b[^"]*" scope="col" aria-sort="descending">')
+
+    def test_unknown_sort_is_ignored(self):
+        # Arrange
+        self._create_event(name='Later', days=9)
+        self._create_event(name='Sooner', days=2)
+
+        # Act & Assert
+        for sort in ('nonsense', 'program__id', '-', ''):
+            with self.subTest(sort=sort):
+                self.assertEqual(self._names(sort=sort), ['Sooner', 'Later'])
 
     def test_pages_keep_the_filters(self):
         # Arrange
@@ -134,11 +182,13 @@ class ManageEventListTests(BaseManageTestCase):
         second = self.client.get(self.url, {'q': 'ride', 'page': 2})
 
         # Assert
-        self.assertEqual(len(first.context['page']), 25)
+        self.assertEqual(len(first.context['table'].paginated_rows), 25)
         self.assertContains(first, '?q=ride&amp;page=2')
-        self.assertEqual(len(second.context['page']), 5)
+        self.assertEqual(len(second.context['table'].paginated_rows), 5)
         self.assertContains(second, '?q=ride&amp;page=1">Previous</a>')
         self.assertNotContains(second, '>Next</a>')
+        self.assertContains(first, 'aria-label="Pages"', count=1)
+        self.assertNotContains(first, 'Table navigation')
 
     def test_number_of_queries_does_not_grow_with_events(self):
         # Arrange

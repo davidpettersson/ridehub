@@ -6,8 +6,5 @@
     <a href="{% url create_url %}" class="btn btn-primary btn-sm rounded-pill flex-shrink-0"><i class="bi bi-plus-lg me-2"></i>New<span class="visually-hidden"> {{ singular }}</span></a>
 </div>
 {% block filters %}{% endblock %}
-<div class="d-flex flex-column gap-2">
-    {% block rows %}{% endblock %}
-</div>
-{% block pages %}{% endblock %}
+{% include 'web/manage/_table_card.html' %}
 {% endblock %}

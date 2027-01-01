@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.core.paginator import Paginator
 from django.db import IntegrityError
 from django.db.models import Model
 from django.http import Http404, HttpRequest, HttpResponse
@@ -13,6 +12,7 @@ from js_asset import importmap
 from backoffice.models import Announcement, Program, Route, SpeedRange
 from backoffice.services.shared_record_service import SharedRecordService
 from web.manage_forms import AnnouncementForm, ProgramForm, RouteFilterForm, RouteForm, SpeedRangeForm
+from web.manage_tables import RECORD_TABLES, RouteTable
 from web.views.manage.access import management_page
 
 ROUTES_PER_PAGE = 50
@@ -63,14 +63,20 @@ def route_list(request: HttpRequest) -> HttpResponse:
         request, SECTIONS['routes'], 'routes',
         form=form,
         is_filtered=form.is_filtered,
-        page=Paginator(routes, ROUTES_PER_PAGE).get_page(request.GET.get('page')),
+        table=RouteTable.for_request(request, routes, per_page=ROUTES_PER_PAGE),
+        empty='No routes match your filters.' if form.is_filtered else 'There are no routes yet.',
     )
 
 
 @management_page
 def record_list(request: HttpRequest, section: str) -> HttpResponse:
     records = getattr(SharedRecordService(), f'fetch_{section}')()
-    return _render(request, SECTIONS[section], section, records=records)
+    section = SECTIONS[section]
+    return _render(
+        request, section, 'list',
+        table=RECORD_TABLES[section.model].for_request(request, records),
+        empty=f'There are no {section.title.lower()} yet.',
+    )
 
 
 @management_page

@@ -1,0 +1,13 @@
+{% extends 'django_tables2/bootstrap5.html' %}
+{% block table.thead %}
+<thead>
+    <tr>
+        {% for column in table.columns %}
+        <th class="small fw-medium text-nowrap {{ column.attrs.th.class }}" scope="col"{% if column.is_ordered %} aria-sort="{% if column.order_by_alias.is_descending %}descending{% else %}ascending{% endif %}"{% endif %}>
+            {% if column.orderable %}<a href="{% querystring sort=column.order_by_alias.next page=None %}">{{ column.header }}</a>{% else %}{{ column.header }}{% endif %}
+        </th>
+        {% endfor %}
+    </tr>
+</thead>
+{% endblock %}
+{% block pagination %}{% endblock %}

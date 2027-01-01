@@ -1,4 +1,3 @@
-from django.core.paginator import Paginator
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 
@@ -7,6 +6,7 @@ from backoffice.services.event_management_service import EventManagementService
 from backoffice.services.event_notification_service import EventNotificationService
 from backoffice.services.management_access_service import ManagementAccessService
 from web.manage_forms import EventListFilterForm
+from web.manage_tables import EventTable
 from web.views.manage.access import management_page
 
 EVENTS_PER_PAGE = 25
@@ -28,7 +28,7 @@ def event_list(request: HttpRequest) -> HttpResponse:
 
     return render(request, 'web/manage/events/list.html', {
         'form': form,
-        'page': Paginator(events, EVENTS_PER_PAGE).get_page(request.GET.get('page')),
+        'table': EventTable.for_request(request, events, per_page=EVENTS_PER_PAGE),
         'is_filtered': form.is_filtered,
     })
 

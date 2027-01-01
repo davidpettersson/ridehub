@@ -493,9 +493,24 @@ button.meta-pill:focus-visible {
   white-space: nowrap;
 }
 
-.manage-row:hover {
-  background-color: var(--obc-surface-hover);
-  border-color: var(--obc-border-hover);
+.manage-page .table {
+  overflow-wrap: break-word;
+}
+
+.manage-name {
+  min-width: 8rem;
+}
+
+.manage-when {
+  min-width: 8.5rem;
+}
+
+.manage-program {
+  min-width: 10rem;
+}
+
+.manage-description {
+  min-width: 16rem;
 }
 
 .manage-state {
