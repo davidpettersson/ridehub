@@ -598,7 +598,7 @@ class StaffAddTests(BaseManageTestCase):
         later = self.client.get(add.url)
 
         # Assert
-        self.assertContains(response, 'This rider had already signed up.')
+        self.assertContains(response, 'They are confirmed now, and these details changed: ')
         self.assertContains(response, 'phone, ride from “&lt;b&gt;Long&lt;/b&gt;” to “Short”, ride leader from yes to no')
         self.assertContains(response, 'class="alert-link">See the history</a>')
         self.assertContains(
@@ -629,7 +629,7 @@ class StaffAddTests(BaseManageTestCase):
 
         # Assert
         self.assertContains(response, 'signed up with the same details. They are confirmed now.')
-        self.assertNotContains(response, 'replaced')
+        self.assertNotContains(response, 'details changed')
 
     def test_adding_a_new_rider_says_nothing_about_replacing(self):
         # Arrange

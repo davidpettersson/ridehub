@@ -48,7 +48,7 @@ def _explain_addition(request: HttpRequest, addition: StaffAddition) -> None:
         return
 
     messages.warning(request, format_html(
-        'This rider had already signed up. They are confirmed now, and what you entered replaced their answers: {}. '
+        'This rider had already signed up. They are confirmed now, and these details changed: {}. '
         '<a href="{}" class="alert-link">See the history</a>',
         RegistrationHistoryService().describe_change(addition.replaced, addition.registration),
         reverse('staff_registration_history', args=[addition.registration.event_id, addition.registration.id]),
