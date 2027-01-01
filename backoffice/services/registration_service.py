@@ -507,13 +507,13 @@ class RegistrationService:
 
         latest_pk_subquery = Registration.objects.filter(
             user=user,
-            event_id=OuterRef('event_id')
+            event_id=OuterRef('event_id'),
+            state__in=[Registration.STATE_SUBMITTED, Registration.STATE_CONFIRMED],
         ).order_by('-pk').values('pk')[:1]
 
         return Registration.objects.filter(
             user=user,
             event__ends_at__date__lt=today,
-            state__in=[Registration.STATE_SUBMITTED, Registration.STATE_CONFIRMED],
             pk=Subquery(latest_pk_subquery)
         ).exclude(event__state=Event.STATE_ARCHIVED).order_by('-event__starts_at')
 

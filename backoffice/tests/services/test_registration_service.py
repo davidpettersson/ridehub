@@ -991,23 +991,30 @@ class FetchPastRegistrationsTestCase(TestCase):
             past_registrations,
             [attended[Registration.STATE_SUBMITTED], attended[Registration.STATE_CONFIRMED]])
 
-    def test_past_registrations_show_a_rider_who_signed_up_again_after_withdrawing(self):
-        # Arrange
-        event = Event.objects.create(
-            name='Past Event', program=self.program,
-            starts_at=self.test_today_datetime_noon - datetime.timedelta(days=3),
-            ends_at=self.test_today_datetime_noon - datetime.timedelta(days=3),
-            registration_closes_at=self.test_today_datetime_noon - datetime.timedelta(days=4))
-        _, confirmed = [
-            Registration.objects.create(
-                user=self.user, event=event, name='Rider', email=self.user.email, state=state)
-            for state in (Registration.STATE_WITHDRAWN, Registration.STATE_CONFIRMED)]
+    def test_past_registrations_show_a_confirmed_rider_who_also_withdrew(self):
+        orders = [
+            (Registration.STATE_WITHDRAWN, Registration.STATE_CONFIRMED),
+            (Registration.STATE_CONFIRMED, Registration.STATE_WITHDRAWN),
+        ]
+        for order in orders:
+            with self.subTest(order=order):
+                # Arrange
+                Registration.objects.all().delete()
+                event = Event.objects.create(
+                    name='Past Event', program=self.program,
+                    starts_at=self.test_today_datetime_noon - datetime.timedelta(days=3),
+                    ends_at=self.test_today_datetime_noon - datetime.timedelta(days=3),
+                    registration_closes_at=self.test_today_datetime_noon - datetime.timedelta(days=4))
+                for state in order:
+                    Registration.objects.create(
+                        user=self.user, event=event, name='Rider', email=self.user.email, state=state)
 
-        # Act
-        past_registrations = self.service.fetch_past_registrations(self.user)
+                # Act
+                past_registrations = self.service.fetch_past_registrations(self.user)
 
-        # Assert
-        self.assertEqual(list(past_registrations), [confirmed])
+                # Assert
+                self.assertEqual(
+                    [registration.state for registration in past_registrations], [Registration.STATE_CONFIRMED])
 
     def test_fetch_past_registrations_no_past_registrations(self):
         new_user = User.objects.create_user(
