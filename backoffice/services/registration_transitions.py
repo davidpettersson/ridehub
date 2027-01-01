@@ -169,15 +169,10 @@ def find_withdrawal_refusal(event: EventFacts, state: RegistrationState) -> str 
     return _find_change_refusal(event)
 
 
-def find_edit_refusal(event: EventFacts, state: RegistrationState, has_editable_fields: bool) -> str | None:
+def find_edit_refusal(event: EventFacts, state: RegistrationState) -> str | None:
     if state != RegistrationState.CONFIRMED:
         return 'Only confirmed registrations can be edited.'
-    refusal = _find_change_refusal(event)
-    if refusal:
-        return refusal
-    if not has_editable_fields:
-        return 'This event has no editable registration details.'
-    return None
+    return _find_change_refusal(event)
 
 
 def _find_change_refusal(event: EventFacts) -> str | None:

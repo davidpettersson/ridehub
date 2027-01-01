@@ -85,6 +85,15 @@ class SignUpTests(SimpleTestCase):
                 # Assert
                 self.assertEqual(transition, Transition(RegistrationResult.UNAVAILABLE, state, reason=reason))
 
+    def test_registered_riders_are_told_so_even_when_sign_ups_are_refused(self):
+        for event, state, is_own_account in product([FULL, CLOSED], [SUBMITTED, CONFIRMED], [False, True]):
+            with self.subTest(event=event, state=state, is_own_account=is_own_account):
+                # Act
+                transition = sign_up(event, state, is_own_account)
+
+                # Assert
+                self.assertEqual(transition, Transition(RegistrationResult.DUPLICATE, state))
+
 
 class FollowLinkTests(SimpleTestCase):
     def test_every_outcome(self):
@@ -189,19 +198,18 @@ class WithdrawTests(SimpleTestCase):
 class EditTests(SimpleTestCase):
     def test_every_refusal(self):
         cases = [
-            (OPEN, CONFIRMED, True, None),
-            (FULL, CONFIRMED, True, None),
-            (OPEN, CONFIRMED, False, 'This event has no editable registration details.'),
-            (OPEN, UNVERIFIED, True, 'Only confirmed registrations can be edited.'),
-            (OPEN, WITHDRAWN, True, 'Only confirmed registrations can be edited.'),
-            (replace(OPEN, state=EventState.CANCELLED), CONFIRMED, True, 'Event is cancelled.'),
-            (replace(OPEN, state=EventState.ARCHIVED), CONFIRMED, True, 'Event is archived.'),
-            (replace(OPEN, has_started=True), CONFIRMED, True, 'Event has already started.'),
+            (OPEN, CONFIRMED, None),
+            (FULL, CONFIRMED, None),
+            (OPEN, UNVERIFIED, 'Only confirmed registrations can be edited.'),
+            (OPEN, WITHDRAWN, 'Only confirmed registrations can be edited.'),
+            (replace(OPEN, state=EventState.CANCELLED), CONFIRMED, 'Event is cancelled.'),
+            (replace(OPEN, state=EventState.ARCHIVED), CONFIRMED, 'Event is archived.'),
+            (replace(OPEN, has_started=True), CONFIRMED, 'Event has already started.'),
         ]
-        for event, state, has_editable_fields, expected in cases:
-            with self.subTest(event=event, state=state, has_editable_fields=has_editable_fields):
+        for event, state, expected in cases:
+            with self.subTest(event=event, state=state):
                 # Act
-                refusal = find_edit_refusal(event, state, has_editable_fields)
+                refusal = find_edit_refusal(event, state)
 
                 # Assert
                 self.assertEqual(refusal, expected)

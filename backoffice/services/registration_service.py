@@ -167,7 +167,9 @@ class RegistrationService:
             registration, event, user, user_detail, registration_detail, request_detail
         )
         registration.full_clean(exclude=['state'])
-        if not transition.creates:
+        if transition.creates:
+            registration.save()
+        else:
             self.record_unsaved_changes(registration, actor)
         self._apply_transition(registration, transition)
 
@@ -276,7 +278,8 @@ class RegistrationService:
                 self._apply_transition(registration, transition)
                 self._mark_email_verified(registration.user)
 
-        logger.info(
+        logger.log(
+            logging.WARNING if transition.result == VerificationResult.NOT_FOUND else logging.INFO,
             "Verification link for registration %d (event %s, id=%d): %s",
             registration.id, event.name, event.id, transition.result,
         )
@@ -338,7 +341,7 @@ class RegistrationService:
                 self._mark_email_verified(user)
 
         logger.info(
-            "User %d signed up for event %s (id=%d): %s%s",
+            "Sign-up by user %d for event %s (id=%d): %s%s",
             user.id, current.name, current.id, transition.result,
             f' ({transition.reason})' if transition.reason else '',
         )
@@ -684,8 +687,9 @@ class RegistrationService:
         ])
 
     def is_registration_editable(self, registration: Registration) -> tuple[bool, str | None]:
-        refusal = find_edit_refusal(
-            registration.event, RegistrationState(registration.state), self.has_editable_fields(registration.event))
+        refusal = find_edit_refusal(registration.event, RegistrationState(registration.state))
+        if refusal is None and not self.has_editable_fields(registration.event):
+            refusal = 'This event has no editable registration details.'
         return refusal is None, refusal
 
     def mark_editable(self, registrations: list[Registration]) -> list[Registration]:

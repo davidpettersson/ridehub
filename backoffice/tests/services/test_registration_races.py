@@ -201,6 +201,67 @@ class RegistrationRaceTests(TransactionTestCase):
         self.assertIsNone(error)
         self.assertEqual(self._confirmed(), 1)
 
+    def _create_registration(self, state, user=None):
+        return Registration.objects.create(
+            event=self.event, user=user, name='Rider Example', first_name='Rider', last_name='Example',
+            email='rider@example.com', phone='+16135550100', state=state)
+
+    def test_sign_up_time_comes_before_the_confirmation_time(self):
+        # Arrange
+        add_rider = {
+            'rider': lambda: self._register(acting_user=self.rider),
+            'staff': lambda: self.service.staff_register(
+                self.user_detail, self.registration_detail, self.event, self.staff),
+        }
+        for actor, add in add_rider.items():
+            with self.subTest(actor=actor):
+                Registration.objects.all().delete()
+
+                # Act
+                add()
+
+                # Assert
+                registration = Registration.objects.get()
+                self.assertLessEqual(registration.submitted_at, registration.confirmed_at)
+
+    def test_a_confirmed_rider_with_a_newer_pending_registration_is_not_confirmed_twice(self):
+        # Arrange
+        self._create_registration(Registration.STATE_CONFIRMED, self.rider)
+        pending = self._create_registration(Registration.STATE_UNVERIFIED, self.rider)
+
+        # Act
+        result = self._register(acting_user=self.rider)
+        added = self.service.staff_register(self.user_detail, self.registration_detail, self.event, self.staff)
+
+        # Assert
+        self.assertEqual(result, RegistrationResult.DUPLICATE)
+        self.assertIsNone(added)
+        self.assertEqual(Registration.objects.get(pk=pending.pk).state, Registration.STATE_UNVERIFIED)
+
+    def test_the_newest_of_two_pending_registrations_is_confirmed(self):
+        # Arrange
+        older, newer = (self._create_registration(Registration.STATE_UNVERIFIED, self.rider) for _ in range(2))
+
+        # Act
+        self._register(acting_user=self.rider)
+
+        # Assert
+        self.assertEqual(
+            [Registration.objects.get(pk=registration.pk).state for registration in (older, newer)],
+            [Registration.STATE_UNVERIFIED, Registration.STATE_CONFIRMED])
+
+    def test_link_for_a_registration_without_an_account_is_refused(self):
+        # Arrange
+        registration = self._create_registration(Registration.STATE_UNVERIFIED)
+        token = TimestampSigner(salt=VERIFICATION_TOKEN_SALT).sign(str(registration.id))
+
+        # Act
+        result = self.service.verify_registration(token)
+
+        # Assert
+        self.assertEqual(result, (None, 'not_found'))
+        self.assertEqual(Registration.objects.get(pk=registration.pk).state, Registration.STATE_UNVERIFIED)
+
     def test_event_cancelled_while_staff_add_a_rider(self):
         # Act & Assert
         with self._change_when_locked(state=Event.STATE_CANCELLED), self.assertRaises(EventClosedError):
