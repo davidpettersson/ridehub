@@ -8,6 +8,7 @@ from audit.models import AuditEvent
 from backoffice.models import Registration
 
 STAFF_REGISTERED = 'staff_registered'
+STAFF_CONFIRMED = 'staff_confirmed'
 WITHDRAWAL_LABELS = {
     'registration_withdrawn': 'Withdrew',
     'staff_withdrew': 'Withdrawn by staff',
@@ -43,7 +44,10 @@ class RegistrationHistoryService:
             return [RegistrationHistoryEntry(signed_up_at, 'Signed up')]
 
         entries = [RegistrationHistoryEntry(registration.submitted_at, 'Signed up')]
-        if registration.confirmed_at:
+        confirmed = self._fetch_audit_events(registration, [STAFF_CONFIRMED]).first()
+        if confirmed:
+            entries.append(RegistrationHistoryEntry(confirmed.created_at, 'Confirmed by staff', confirmed.actor))
+        elif registration.confirmed_at:
             entries.append(RegistrationHistoryEntry(registration.confirmed_at, 'Confirmed'))
         return entries
 

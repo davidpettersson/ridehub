@@ -513,6 +513,7 @@ class RegistrationService:
         return Registration.objects.filter(
             user=user,
             event__ends_at__date__lt=today,
+            state__in=[Registration.STATE_SUBMITTED, Registration.STATE_CONFIRMED],
             pk=Subquery(latest_pk_subquery)
         ).exclude(event__state=Event.STATE_ARCHIVED).order_by('-event__starts_at')
 
@@ -630,7 +631,7 @@ class RegistrationService:
 
             existing = Registration.objects.filter(
                 user=user, event=event,
-                state__in=[Registration.STATE_SUBMITTED, Registration.STATE_CONFIRMED, Registration.STATE_UNVERIFIED]
+                state__in=[Registration.STATE_SUBMITTED, Registration.STATE_CONFIRMED]
             )
 
             if existing.exists():
@@ -640,16 +641,24 @@ class RegistrationService:
                 )
                 return None
 
-            registration = self._create_registration(event, user, user_detail, registration_detail)
-            registration.confirm()
-            registration.save()
+            pending = self.find_pending_verification(user, event)
+            if pending is None:
+                action = 'staff_registered'
+                registration = self._create_registration(event, user, user_detail, registration_detail)
+                registration.confirm()
+                registration.save()
+            else:
+                action = 'staff_confirmed'
+                pending.event = event
+                registration = self._adopt_pending_registration(
+                    pending, user_detail, registration_detail, None, staff_user)
 
         logger.info(
             "Staff user %d registered user %d for event %s (id=%d)",
             staff_user.id, user.id, event.name, event.id,
         )
 
-        self.audit_service.log(staff_user, 'staff_registered', target=registration)
+        self.audit_service.log(staff_user, action, target=registration)
 
         self._send_confirmation_email(registration)
         return registration

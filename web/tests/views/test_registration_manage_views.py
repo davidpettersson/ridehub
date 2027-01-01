@@ -1,10 +1,13 @@
 from django.contrib.auth.models import User
+from django.core import mail
+from django.core.signing import TimestampSigner
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from audit.models import AuditEvent
 from backoffice.models import Event, Program, Registration, Ride, Route, SpeedRange
+from backoffice.services.registration_service import VERIFICATION_TOKEN_SALT
 from backoffice.tests.access import allow_managing_registrations
 
 
@@ -408,7 +411,6 @@ class StaffWithdrawTests(BaseManageTestCase):
         reg = self._create_confirmed_registration(self.regular_user, self.ride, self.speed_range)
 
         # Act
-        from django.core import mail
         self.client.post(
             reverse('staff_registration_withdraw', args=[self.event.id, reg.id])
         )
@@ -439,7 +441,6 @@ class StaffWithdrawTests(BaseManageTestCase):
         reg.save()
 
         # Act
-        from django.core import mail
         response = self.client.post(
             reverse('staff_registration_withdraw', args=[self.event.id, reg.id])
         )
@@ -513,7 +514,6 @@ class StaffAddTests(BaseManageTestCase):
         self.client.login(username='staff@example.com', password='password123')
 
         # Act
-        from django.core import mail
         self.client.post(reverse('staff_registration_add', args=[self.event.id]), {
             'first_name': 'New',
             'last_name': 'Rider',
@@ -545,6 +545,74 @@ class StaffAddTests(BaseManageTestCase):
         # Assert
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'already has an active registration')
+
+    def _create_pending_registration(self):
+        registration = Registration.objects.create(
+            event=self.event, user=self.regular_user, name='Regular User', first_name='Regular', last_name='User',
+            email='regular@example.com', phone='+16135550100', ride=self.ride,
+            speed_range_preference=self.speed_range)
+        registration.hold_for_verification()
+        registration.save()
+        return registration
+
+    def _add_regular_user(self, **changes):
+        return self.client.post(reverse('staff_registration_add', args=[self.event.id]), {
+            'first_name': 'Regular', 'last_name': 'User', 'email': 'regular@example.com', 'phone': '+16135550100',
+            'ride': self.ride.id, 'speed_range_preference': self.speed_range.id, **changes})
+
+    def test_adding_a_rider_who_did_not_confirm_their_email_confirms_them(self):
+        # Arrange
+        self.client.force_login(self.staff_user)
+        pending = self._create_pending_registration()
+        self.event.registration_limit = 1
+        self.event.save()
+        token = TimestampSigner(salt=VERIFICATION_TOKEN_SALT).sign(str(pending.id))
+
+        # Act
+        response = self._add_regular_user(phone='+16135550199')
+        link = self.client.get(reverse('registration_verify'), {'token': token})
+
+        # Assert
+        self.assertRedirects(response, reverse('event_registrations_manage', args=[self.event.id]))
+        registration = Registration.objects.get()
+        self.assertEqual(registration.pk, pending.pk)
+        self.assertEqual(registration.state, Registration.STATE_CONFIRMED)
+        self.assertEqual(registration.phone, '+16135550199')
+        self.assertEqual([message.to for message in mail.outbox], [['regular@example.com']])
+        self.assertIn('Confirmed for', mail.outbox[0].subject)
+        self.assertContains(link, 'already been verified')
+
+    def test_history_shows_who_confirmed_the_rider(self):
+        # Arrange
+        self.client.force_login(self.staff_user)
+        pending = self._create_pending_registration()
+
+        # Act
+        self._add_regular_user(phone='+16135550199')
+        response = self.client.get(reverse('staff_registration_history', args=[self.event.id, pending.id]))
+
+        # Assert
+        self.assertEqual(
+            {(entry.description, entry.actor) for entry in response.context['history']},
+            {('Signed up', None), ('Changed phone', self.staff_user), ('Confirmed by staff', self.staff_user)})
+        self.assertEqual(
+            list(AuditEvent.objects.filter(action__startswith='staff_').values_list('action', flat=True)),
+            ['staff_confirmed'])
+
+    def test_adding_a_pending_rider_to_a_ride_that_was_removed_changes_nothing(self):
+        # Arrange
+        self.client.force_login(self.staff_user)
+        pending = self._create_pending_registration()
+        other_ride = Ride.objects.create(event=self.event, route=self.route, ordering=2, deleted=True)
+        other_ride.speed_ranges.add(self.speed_range)
+
+        # Act
+        response = self._add_regular_user(ride=other_ride.id)
+
+        # Assert
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Registration.objects.get(pk=pending.pk).state, Registration.STATE_UNVERIFIED)
+        self.assertEqual(mail.outbox, [])
 
     def test_staff_add_rejects_speed_range_not_on_ride(self):
         # Arrange
