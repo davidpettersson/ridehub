@@ -1,0 +1,18 @@
+{% extends 'email/_base_email.html' %}
+
+{% block title %}You are already registered{% endblock %}
+
+{% block content %}
+    <h1>Hello!</h1>
+
+    <p>Someone just signed up with this email address for <strong>{{ registration.event.name }}</strong> on <strong>{{ registration.event.starts_at|date:"l, M j" }}</strong> at <strong>{{ registration.event.starts_at|date:"g:i A" }}</strong>. You are already registered, so nothing has changed and there is nothing you need to do.</p>
+
+    <p>To change or withdraw your registration, sign in and visit your profile page.</p>
+
+    <p><a href="{{ base_url }}{% url 'profile' %}" class="button">Visit profile page</a></p>
+{% endblock %}
+
+{% block footer %}
+    <p>See you soon!</p>
+    {{ block.super }}
+{% endblock %}

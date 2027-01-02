@@ -280,6 +280,29 @@ class EventChangesDuringSignUpTests(TestCase):
                 self.assertEqual(Registration.objects.get().state, Registration.STATE_WITHDRAWN)
                 self.assertEqual(mail.outbox, [])
 
+    def test_withdrawing_shows_no_error_when_the_email_fails(self):
+        # Arrange
+        registration = self._create_registration()
+        pages = [
+            (self.rider, reverse('registration_withdraw', args=[registration.id]), reverse('profile')),
+            (self.staff, reverse('staff_registration_withdraw', args=[self.event.id, registration.id]),
+             reverse('event_registrations_manage', args=[self.event.id])),
+        ]
+        for user, url, target in pages:
+            with self.subTest(url=url):
+                # Arrange
+                Registration.objects.update(state=Registration.STATE_CONFIRMED)
+                self.client.force_login(user)
+
+                # Act
+                with patch('backoffice.services.email_service.EmailService.send_email', side_effect=OSError('down')), \
+                        self.assertLogs('backoffice.services.registration_service', 'ERROR'):
+                    response = self.client.post(url)
+
+                # Assert
+                self.assertRedirects(response, target)
+                self.assertEqual(Registration.objects.get().state, Registration.STATE_WITHDRAWN)
+
     def test_rider_can_answer_a_new_membership_question(self):
         # Arrange
         Event.objects.update(ride_leaders_wanted=True)

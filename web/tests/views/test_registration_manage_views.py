@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from audit.models import AuditEvent
-from backoffice.models import Event, Program, Registration, Ride, Route, SpeedRange
+from backoffice.models import Event, Program, Registration, Ride, Route, SpeedRange, UserProfile
 from backoffice.services.registration_service import VERIFICATION_TOKEN_SALT
 from backoffice.tests.access import allow_managing_registrations
 
@@ -658,6 +658,48 @@ class StaffAddTests(BaseManageTestCase):
         self.assertEqual(
             list(AuditEvent.objects.filter(action__startswith='staff_').values_list('action', flat=True)),
             ['staff_confirmed'])
+
+    def _set_own_details(self):
+        User.objects.filter(pk=self.regular_user.pk).update(first_name='Own', last_name='Name')
+        UserProfile.objects.filter(user=self.regular_user).update(
+            phone='+16135550111', emergency_contact_name='Own Contact', emergency_contact_phone='613-555-0122')
+
+    def _read_details(self):
+        user = User.objects.get(pk=self.regular_user.pk)
+        return (user.first_name, user.last_name, str(user.profile.phone), user.profile.emergency_contact_name,
+                user.profile.emergency_contact_phone)
+
+    def test_a_refused_addition_leaves_the_account_alone(self):
+        # Arrange
+        self.client.force_login(self.staff_user)
+        self._set_own_details()
+        before = self._read_details()
+        self._create_confirmed_registration(self.regular_user, self.ride, self.speed_range)
+
+        # Act
+        response = self._add_regular_user(phone='+16135550199')
+
+        # Assert
+        self.assertContains(response, 'already has an active registration')
+        self.assertEqual(self._read_details(), before)
+
+    def test_adding_a_rider_keeps_their_own_emergency_contact_on_the_account(self):
+        # Arrange
+        self.client.force_login(self.staff_user)
+        self._set_own_details()
+        Event.objects.filter(pk=self.event.pk).update(requires_emergency_contact=True)
+
+        # Act
+        self._add_regular_user(
+            phone='+16135550199', emergency_contact_name='Typed Contact', emergency_contact_phone='613-555-0133')
+
+        # Assert
+        registration = Registration.objects.get(user=self.regular_user)
+        self.assertEqual(
+            (registration.emergency_contact_name, registration.emergency_contact_phone),
+            ('Typed Contact', '613-555-0133'))
+        self.assertEqual(
+            self._read_details(), ('Regular', 'User', '+16135550199', 'Own Contact', '613-555-0122'))
 
     def test_adding_a_pending_rider_to_a_ride_that_was_removed_changes_nothing(self):
         # Arrange

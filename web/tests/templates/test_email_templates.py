@@ -226,6 +226,34 @@ class TestVerificationEmail(BaseEmailTestCase):
         self.assertIn('not registered', text_content.lower())
 
 
+class TestAlreadyRegisteredEmail(BaseEmailTestCase):
+    def setUp(self):
+        super().setUp()
+        starts_at = datetime(2024, 12, 25, 15, 0, tzinfo=timezone.utc)
+        event = Event.objects.create(
+            name="Winter Ride",
+            starts_at=starts_at,
+            registration_closes_at=starts_at - timedelta(hours=1),
+            program=Program.objects.create(name="Test Program"),
+        )
+        registration = Registration(event=event, first_name="Test", last_name="User", name="Test User")
+        context = {'registration': registration, 'base_url': self.base_url}
+        self.html_content = render_to_string('email/already_registered.html', context)
+        self.text_content = render_to_string('email/already_registered.txt', context)
+
+    def test_links_are_absolute(self):
+        # Assert
+        self.assert_all_links_absolute(self.html_content)
+        self.assertEqual(
+            self.assert_text_contains_absolute_urls(self.text_content), [f"{self.base_url}{reverse('profile')}"])
+
+    def test_says_the_rider_is_already_registered(self):
+        # Assert
+        for content in (self.html_content, self.text_content):
+            self.assertIn('Winter Ride', content)
+            self.assertIn('You are already registered', content)
+
+
 class TestEventCancelledEmail(BaseEmailTestCase):
     def setUp(self):
         super().setUp()

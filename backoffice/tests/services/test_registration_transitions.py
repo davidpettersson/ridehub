@@ -51,11 +51,14 @@ class SignUpTests(SimpleTestCase):
             (WITHDRAWN, False, create_pending),
             (WITHDRAWN, True, create_confirmed),
             (UNVERIFIED, False, Transition(
-                RegistrationResult.DUPLICATE, UNVERIFIED, email=RegistrationEmail.VERIFICATION)),
+                RegistrationResult.DUPLICATE, UNVERIFIED, replaces_answers=True,
+                email=RegistrationEmail.VERIFICATION)),
             (UNVERIFIED, True, replace(create_confirmed, creates=False)),
-            (SUBMITTED, False, Transition(RegistrationResult.DUPLICATE, SUBMITTED)),
+            (SUBMITTED, False, Transition(
+                RegistrationResult.DUPLICATE, SUBMITTED, email=RegistrationEmail.ALREADY_REGISTERED)),
             (SUBMITTED, True, Transition(RegistrationResult.DUPLICATE, SUBMITTED)),
-            (CONFIRMED, False, Transition(RegistrationResult.DUPLICATE, CONFIRMED)),
+            (CONFIRMED, False, Transition(
+                RegistrationResult.DUPLICATE, CONFIRMED, email=RegistrationEmail.ALREADY_REGISTERED)),
             (CONFIRMED, True, Transition(RegistrationResult.DUPLICATE, CONFIRMED)),
         ]
         for state, is_own_account, expected in cases:
@@ -92,7 +95,8 @@ class SignUpTests(SimpleTestCase):
                 transition = sign_up(event, state, is_own_account)
 
                 # Assert
-                self.assertEqual(transition, Transition(RegistrationResult.DUPLICATE, state))
+                email = None if is_own_account else RegistrationEmail.ALREADY_REGISTERED
+                self.assertEqual(transition, Transition(RegistrationResult.DUPLICATE, state, email=email))
 
 
 class FollowLinkTests(SimpleTestCase):

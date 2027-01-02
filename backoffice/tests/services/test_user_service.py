@@ -202,7 +202,8 @@ class TestUserServiceFindByEmailOrCreate(TestCase):
         )
 
         # Act
-        user = self.service.find_by_email_or_create(user_detail_upper, update_existing=True)
+        user = self.service.find_by_email_or_create(user_detail_upper)
+        self.service.update_from_staff(user, user_detail_upper)
 
         # Assert
         self.assertEqual(user.email, self.non_staff_email) # Original email
@@ -228,7 +229,8 @@ class TestUserServiceFindByEmailOrCreate(TestCase):
         )
         
         # Act
-        user = self.service.find_by_email_or_create(user_detail_mixed, update_existing=True)
+        user = self.service.find_by_email_or_create(user_detail_mixed)
+        self.service.update_from_staff(user, user_detail_mixed)
 
         # Assert
         self.assertEqual(user.email, self.staff_email) # Original email
@@ -244,7 +246,8 @@ class TestUserServiceFindByEmailOrCreate(TestCase):
         non_staff_detail_upper = UserDetail("NewNon", "Staff", "NONSTAFFCASING@EXAMPLE.COM", "+16135552222")
         
         # Act
-        updated_non_staff = self.service.find_by_email_or_create(non_staff_detail_upper, update_existing=True)
+        updated_non_staff = self.service.find_by_email_or_create(non_staff_detail_upper)
+        self.service.update_from_staff(updated_non_staff, non_staff_detail_upper)
         
         # Assert
         self.assertEqual(updated_non_staff.email, self.non_staff_casing_email)
@@ -264,7 +267,8 @@ class TestUserServiceFindByEmailOrCreate(TestCase):
         staff_detail_mixed = UserDetail("New", "Staff", "StaffCasing@Example.com", "+16135552222")
 
         # Act
-        found_staff = self.service.find_by_email_or_create(staff_detail_mixed, update_existing=True)
+        found_staff = self.service.find_by_email_or_create(staff_detail_mixed)
+        self.service.update_from_staff(found_staff, staff_detail_mixed)
 
         # Assert
         self.assertEqual(found_staff.email, self.staff_casing_email)
@@ -286,7 +290,7 @@ class TestUserServiceFindByEmailOrCreate(TestCase):
         )
 
         # Act
-        self.service.find_by_email_or_create(user_detail, update_existing=True)
+        self.service.update_from_staff(self.service.find_by_email_or_create(user_detail), user_detail)
 
         # Assert
         user.refresh_from_db()
@@ -305,7 +309,7 @@ class TestUserServiceFindByEmailOrCreate(TestCase):
         )
 
         # Act
-        self.service.find_by_email_or_create(user_detail, update_existing=True)
+        self.service.update_from_staff(self.service.find_by_email_or_create(user_detail), user_detail)
 
         # Assert
         user.refresh_from_db()
@@ -342,7 +346,8 @@ class TestUserServiceFindByEmailOrCreate(TestCase):
         )
 
         # Act
-        user = self.service.find_by_email_or_create(user_detail, update_existing=True)
+        user = self.service.find_by_email_or_create(user_detail)
+        self.service.update_from_staff(user, user_detail)
 
         # Assert
         profile = UserProfile.objects.get(user=user)
@@ -364,7 +369,7 @@ class TestUserServiceFindByEmailOrCreate(TestCase):
         )
 
         # Act
-        self.service.find_by_email_or_create(user_detail, update_existing=True)
+        self.service.update_from_staff(self.service.find_by_email_or_create(user_detail), user_detail)
 
         # Assert
         user.profile.refresh_from_db()
@@ -388,12 +393,35 @@ class TestUserServiceFindByEmailOrCreate(TestCase):
         )
 
         # Act
-        self.service.find_by_email_or_create(user_detail, update_existing=True)
+        self.service.find_by_email_or_create(user_detail, own_account=user)
 
         # Assert
         user.profile.refresh_from_db()
         self.assertEqual(user.profile.emergency_contact_name, "New Contact")
-        self.assertEqual(user.profile.emergency_contact_phone, "613-555-0200") 
+        self.assertEqual(user.profile.emergency_contact_phone, "613-555-0200")
+
+    def test_update_from_staff_only_fills_in_a_missing_or_incomplete_emergency_contact(self):
+        user = User.objects.get(email=self.non_staff_email)
+        user_detail = UserDetail(
+            first_name="Test", last_name="User", email=self.non_staff_email, phone="+16135552222",
+            emergency_contact_name="Typed Contact", emergency_contact_phone="613-555-0200")
+        typed = ("Typed Contact", "613-555-0200")
+        for own, expected in (
+                (("Own Contact", "613-555-0100"), ("Own Contact", "613-555-0100")),
+                (("Own Contact", ""), typed), (("", "613-555-0100"), typed), (("", ""), typed)):
+            with self.subTest(own=own):
+                # Arrange
+                UserProfile.objects.filter(user=user).update(
+                    emergency_contact_name=own[0], emergency_contact_phone=own[1])
+
+                # Act
+                self.service.update_from_staff(User.objects.get(pk=user.pk), user_detail)
+
+                # Assert
+                profile = UserProfile.objects.get(user=user)
+                self.assertEqual((profile.emergency_contact_name, profile.emergency_contact_phone), expected)
+                self.assertEqual(profile.phone, "+16135552222")
+
 
 class TestUserServiceUpdateNameVisibility(TestCase):
     def setUp(self):
