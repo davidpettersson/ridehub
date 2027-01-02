@@ -117,6 +117,10 @@ in when the two addresses match. If the event filled up before the link was foll
 the rider is told they were declined and stays unregistered. This nudges returning members to sign in rather than registering
 anonymously.
 
+Someone who signs up again while signed out, before following the link, gets a new link. Their newest answers replace the
+earlier ones, and every link they were sent confirms those. Someone who is already registered gets an email that says so,
+and nothing changes. The page they see is the same in every case, so it doesn't reveal who is registered.
+
 ## Rate Limits
 
 Sign-in and registration are limited to stop email flooding, bulk fake registrations
@@ -147,7 +151,9 @@ and password guessing. The limits live in `backoffice/services/rate_limit_servic
 
 Users are created in RideHub through:
 
-1. **Event registration**: When someone registers for a ride, their account is created via `UserService.find_by_email_or_create()`
+1. **Event registration**: When someone registers for a ride, their account is created via `UserService.find_by_email_or_create()`.
+   When staff add a rider who has an account, the name and phone number they enter are saved to it once the rider is added.
+   An emergency contact the rider already has is kept
 2. **Azure AD first login**: If a volunteer signs in via Microsoft and no account exists, one is created automatically
 
 ### UserProfile

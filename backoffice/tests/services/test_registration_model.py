@@ -194,6 +194,20 @@ class RegistrationModelTests(SimpleTestCase):
             lambda step: (step.transition.email == RegistrationEmail.CONFIRMATION)
             == (step.after.confirmed > step.before.confirmed))
 
+    def test_answers_are_replaced_exactly_when_a_signed_out_rider_signs_up_again_before_confirming(self):
+        # Assert
+        self._assert_always(
+            lambda step: step.transition.replaces_answers == (
+                step.action == 'sign up' and step.previous_state == UNVERIFIED
+                and step.transition.email == RegistrationEmail.VERIFICATION))
+
+    def test_only_signed_out_riders_who_already_got_in_are_told_so(self):
+        # Assert
+        self._assert_always(
+            lambda step: (step.transition.email == RegistrationEmail.ALREADY_REGISTERED)
+            == (step.action == 'sign up' and step.previous_state == CONFIRMED
+                and step.before.event_state == EventState.LIVE))
+
     def test_a_confirmed_rider_who_is_withdrawn_is_told(self):
         # Assert
         self._assert_always(

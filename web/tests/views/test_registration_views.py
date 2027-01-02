@@ -1418,15 +1418,16 @@ class RegistrationVerifyViewTests(TestCase):
             {**form_data, 'email': 'staff@example.com'},
         )
         self.client.logout()
+        edited = Registration.objects.get(pk=self.registration.pk)
+        self.assertEqual(edited.email, 'staff@example.com')
         mail.outbox = []
 
         # Act
         self.client.post(reverse('registration_create', args=[self.event.id]), form_data)
 
         # Assert
-        self.registration = Registration.objects.get(pk=self.registration.pk)
-        self.assertEqual(self.registration.email, 'staff@example.com')
         self.assertEqual([message.to for message in mail.outbox], [['verify@example.com']])
+        self.assertEqual(Registration.objects.get(pk=self.registration.pk).email, 'verify@example.com')
 
     def test_verify_invalid_token_shows_error(self):
         # Act
@@ -2000,6 +2001,51 @@ class StaleUnverifiedRegistrationTests(TestCase):
         # Assert
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn('Verify', mail.outbox[0].subject)
+
+    def test_anonymous_resubmission_replaces_the_answers_that_any_link_confirms(self):
+        # Arrange
+        event = self.event
+        route = Route.objects.create(name='River Loop')
+        speed_range = SpeedRange.objects.create(lower_limit=25)
+        rides = [Ride.objects.create(event=event, name=name, route=route) for name in ('Long', 'Short')]
+        for ride in rides:
+            ride.speed_ranges.add(speed_range)
+        url = reverse('registration_create', args=[event.id])
+        answers = {**self.form_data, 'speed_range_preference': speed_range.id}
+        self.client.post(url, {**answers, 'ride': rides[0].id})
+        first_link = re.search(r'token=(\S+)', mail.outbox[0].body).group(1)
+
+        # Act
+        response = self.client.post(url, {**answers, 'ride': rides[1].id, 'phone': '+16135550199'})
+        held = Registration.objects.get(event=event)
+        self.client.get(reverse('registration_verify'), {'token': first_link})
+
+        # Assert
+        self.assertRedirects(response, reverse('registration_verification_sent'))
+        self.assertEqual(held.state, Registration.STATE_UNVERIFIED)
+        registration = Registration.objects.get(event=event)
+        self.assertEqual(
+            (registration.pk, registration.state, registration.ride, registration.phone),
+            (held.pk, Registration.STATE_CONFIRMED, rides[1], '+16135550199'))
+        self.assertEqual(registration.snapshots.get().changed_fields, ['phone', 'ride'])
+
+    def test_anonymous_sign_up_by_a_registered_rider_changes_nothing_and_tells_them(self):
+        # Arrange
+        registration = self._register_anonymously()
+        registration.confirm()
+        registration.save()
+
+        # Act
+        response = self.client.post(
+            reverse('registration_create', args=[self.event.id]), {**self.form_data, 'phone': '+16135550199'},
+            follow=True)
+
+        # Assert
+        self.assertContains(response, 'If you were already registered, the email says so')
+        self.assertEqual(Registration.objects.get(event=self.event).phone, '+16135550100')
+        self.assertEqual(
+            [(message.to, message.subject) for message in mail.outbox],
+            [(['rider@example.com'], '[OBC] You are already registered for Pending Verification Event')])
 
 
 class VerificationEmailRoundTripTests(TestCase):

@@ -1,5 +1,5 @@
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from secrets import token_hex
 
 from django.contrib.auth.models import User
@@ -77,6 +77,11 @@ class UserService(object):
             user.profile.emergency_contact_phone = user_detail.emergency_contact_phone
         user.profile.save()
 
+    def update_from_staff(self, user: User, user_detail: UserDetail) -> None:
+        if user.profile.emergency_contact_name and user.profile.emergency_contact_phone:
+            user_detail = replace(user_detail, emergency_contact_name='', emergency_contact_phone='')
+        self._apply_user_detail(user, user_detail)
+
     def _find_or_create_account(self, email: str) -> tuple[User, bool]:
         try:
             with transaction.atomic():
@@ -88,8 +93,7 @@ class UserService(object):
                 case _:
                     return User.objects.create_user(username=f'{email}-{token_hex(4)}', email=email), True
 
-    def find_by_email_or_create(self, user_detail: UserDetail, update_existing: bool = False,
-                                own_account: User | None = None) -> User:
+    def find_by_email_or_create(self, user_detail: UserDetail, own_account: User | None = None) -> User:
         if own_account is not None:
             user = User.objects.get(pk=own_account.pk)
             self._apply_user_detail(user, user_detail)
@@ -99,11 +103,9 @@ class UserService(object):
 
         match self.find_by_email(lowercase_email):
             case Some(user):
-                if update_existing:
-                    self._apply_user_detail(user, user_detail)
                 return user
             case _:
                 user, created = self._find_or_create_account(lowercase_email)
-                if created or update_existing:
+                if created:
                     self._apply_user_detail(user, user_detail)
                 return user

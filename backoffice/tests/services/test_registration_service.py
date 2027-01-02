@@ -2200,7 +2200,7 @@ class RegisterMethodTestCase(TestCase):
         self.assertIn("emailtest@example.com", email.to)
         self.assertIn("Confirmed", email.subject)
 
-    def test_register_does_not_send_email_for_duplicate_registration(self):
+    def test_register_tells_only_signed_out_riders_that_they_are_already_registered(self):
         user = User.objects.create_user(
             username='noemail',
             email='noemail@example.com',
@@ -2234,9 +2234,16 @@ class RegisterMethodTestCase(TestCase):
             emergency_contact_phone=None
         )
 
-        self.service.register(user_detail, registration_detail, self.event)
+        for acting_user, subjects in (
+                (user, []), (None, ['[OBC] You are already registered for Test Event'])):
+            with self.subTest(acting_user=acting_user):
+                result = self.service.register(
+                    user_detail, registration_detail, self.event, acting_user=acting_user)
 
-        self.assertEqual(len(mail.outbox), 0)
+                self.assertEqual(result, RegistrationResult.DUPLICATE)
+                self.assertEqual([message.subject for message in mail.outbox], subjects)
+
+        self.assertEqual(mail.outbox[0].to, ['noemail@example.com'])
 
 
 class EmailVerificationFlowTestCase(TestCase):

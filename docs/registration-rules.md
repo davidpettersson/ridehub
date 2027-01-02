@@ -1,8 +1,8 @@
 # Registration Rules
 
 `backoffice/services/registration_transitions.py` decides what happens to a registration. Each action is a function that
-takes the facts about the event and the registration's state, and returns a `Transition`: the outcome, the new state, and
-the email to send. The functions don't use the database or send anything.
+takes the facts about the event and the registration's state, and returns a `Transition`: the outcome, the new state,
+whether the rider's answers are replaced, and the email to send. The functions don't use the database or send anything.
 
 | Action | Function |
 |---|---|

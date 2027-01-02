@@ -54,6 +54,7 @@ class WithdrawalResult(StrEnum):
 class RegistrationEmail(Enum):
     CONFIRMATION = 'confirmation'
     VERIFICATION = 'verification'
+    ALREADY_REGISTERED = 'already_registered'
     WITHDRAWN_BY_RIDER = 'withdrawn_by_rider'
     WITHDRAWN_BY_STAFF = 'withdrawn_by_staff'
 
@@ -83,6 +84,7 @@ class Transition[Result: StrEnum]:
     result: Result
     state: RegistrationState | None
     creates: bool = False
+    replaces_answers: bool = False
     email: RegistrationEmail | None = None
     reason: str | None = None
 
@@ -91,7 +93,9 @@ def sign_up(event: EventFacts, state: RegistrationState | None, is_own_account: 
     if event.state != EventState.LIVE:
         return Transition(RegistrationResult.UNAVAILABLE, state, reason=f'Event is {event.state}.')
     if state in COMPLETED_STATES:
-        return Transition(RegistrationResult.DUPLICATE, state)
+        return Transition(
+            RegistrationResult.DUPLICATE, state,
+            email=None if is_own_account else RegistrationEmail.ALREADY_REGISTERED)
 
     refusal = find_sign_up_refusal(event)
     if refusal:
@@ -101,7 +105,8 @@ def sign_up(event: EventFacts, state: RegistrationState | None, is_own_account: 
     if is_own_account:
         return _confirm(RegistrationResult.CONFIRMED, creates=not is_pending)
     if is_pending:
-        return Transition(RegistrationResult.DUPLICATE, state, email=RegistrationEmail.VERIFICATION)
+        return Transition(
+            RegistrationResult.DUPLICATE, state, replaces_answers=True, email=RegistrationEmail.VERIFICATION)
     return Transition(
         RegistrationResult.VERIFICATION_REQUIRED, RegistrationState.UNVERIFIED, creates=True,
         email=RegistrationEmail.VERIFICATION)

@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from django.contrib.auth.models import User
 from django.core import mail
 from django.test import TestCase
@@ -325,6 +327,26 @@ class EditRegistrationTests(BaseRegistrationEditTestCase):
 
                 # Assert
                 self.assertEqual(len(mail.outbox), 1)
+
+    def test_withdrawing_succeeds_when_the_email_fails(self):
+        for name, withdraw, actor in (
+                ('rider', self.service.withdraw_registration, self.user),
+                ('staff', self.service.staff_withdraw, self.staff_user)):
+            with self.subTest(name=name):
+                # Arrange
+                registration = self._create_confirmed_registration()
+
+                # Act
+                with patch.object(
+                        self.service.email_service, 'send_email',
+                        side_effect=OSError('rider@example.com refused')), self.assertLogs(
+                            'backoffice.services.registration_service', 'ERROR') as logs:
+                    withdraw(registration, actor)
+
+                # Assert
+                self.assertEqual(Registration.objects.get(pk=registration.pk).state, Registration.STATE_WITHDRAWN)
+                self.assertIn('withdrawal email', logs.output[0])
+                self.assertNotIn('rider@example.com', logs.output[0])
 
     def test_edits_are_refused_when_the_event_asks_something_else(self):
         for changes in ({'requires_emergency_contact': False}, {'ask_first_time_attendee': True}):

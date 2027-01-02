@@ -116,8 +116,8 @@ class FindAccountTests(TestCase):
         second = UserDetail(first_name='Second', last_name='Rider', email='new@example.com', phone='+16135550199')
         find = UserService.find_by_email
 
-        for update_existing, expected in ((False, 'First'), (True, 'Second')):
-            with self.subTest(update_existing=update_existing):
+        for added_by_staff, expected in ((False, 'First'), (True, 'Second')):
+            with self.subTest(added_by_staff=added_by_staff):
                 # Arrange
                 User.objects.all().delete()
                 lookups = []
@@ -131,7 +131,9 @@ class FindAccountTests(TestCase):
 
                 # Act
                 with patch.object(UserService, 'find_by_email', find_then_sign_up_elsewhere):
-                    user = self.service.find_by_email_or_create(second, update_existing=update_existing)
+                    user = self.service.find_by_email_or_create(second)
+                if added_by_staff:
+                    self.service.update_from_staff(user, second)
 
                 # Assert
                 self.assertEqual(User.objects.get(), user)

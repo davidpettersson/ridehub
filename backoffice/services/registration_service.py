@@ -179,7 +179,10 @@ class RegistrationService:
             registration.save()
         else:
             replaced = self.record_unsaved_changes(registration, actor)
-        self._apply_transition(registration, transition)
+        if transition.replaces_answers:
+            registration.save()
+        else:
+            self._apply_transition(registration, transition)
         return replaced
 
     @staticmethod
@@ -203,6 +206,8 @@ class RegistrationService:
                 self._send_confirmation_email(registration)
             case RegistrationEmail.VERIFICATION:
                 self._send_verification_email(registration)
+            case RegistrationEmail.ALREADY_REGISTERED:
+                self._send_already_registered_email(registration)
             case RegistrationEmail.WITHDRAWN_BY_RIDER:
                 self._send_withdrawal_email(registration, withdrawn_by_organizer=False)
             case RegistrationEmail.WITHDRAWN_BY_STAFF:
@@ -213,22 +218,26 @@ class RegistrationService:
                 assert_never(email)
 
     def _send_confirmation_email(self, registration: Registration) -> None:
-        context = {
-            'base_url': f"https://{settings.WEB_HOST}",
-            'registration': registration,
-        }
+        self._send_email_about_saved_change(
+            registration, 'confirmation', f"Confirmed for {registration.event.name}")
 
+    def _send_email_about_saved_change(self, registration: Registration, template_name: str, subject: str,
+                                       **context: object) -> None:
         try:
             self.email_service.send_email(
-                template_name='confirmation',
-                context=context,
-                subject=f"Confirmed for {registration.event.name}",
+                template_name=template_name,
+                context={
+                    'base_url': f"https://{settings.WEB_HOST}",
+                    'registration': registration,
+                    **context,
+                },
+                subject=subject,
                 recipient_list=[registration.email],
             )
         except Exception as error:
             logger.error(
-                "Could not send the confirmation email for registration %d (%s)",
-                registration.id, type(error).__name__,
+                "Could not send the %s email for registration %d (%s)",
+                template_name, registration.id, type(error).__name__,
             )
 
     @staticmethod
@@ -255,6 +264,21 @@ class RegistrationService:
             template_name='verification',
             context=context,
             subject=f"Verify your email for {registration.event.name}",
+            recipient_list=[user.email],
+        )
+
+    def _send_already_registered_email(self, registration: Registration) -> None:
+        user = registration.user
+        if user is None:
+            raise ValueError(f'Registration {registration.id} has no account to write to.')
+
+        self.email_service.send_email(
+            template_name='already_registered',
+            context={
+                'base_url': f"https://{settings.WEB_HOST}",
+                'registration': registration,
+            },
+            subject=f"You are already registered for {registration.event.name}",
             recipient_list=[user.email],
         )
 
@@ -342,7 +366,8 @@ class RegistrationService:
             owns_account = acting_user is not None and acting_user.is_authenticated and acting_user.pk == user.pk
             transition = sign_up(current, self._read_state(active), owns_account)
             registration = self._choose_registration(active, transition)
-            if transition.result in (RegistrationResult.CONFIRMED, RegistrationResult.VERIFICATION_REQUIRED):
+            if transition.replaces_answers or transition.result in (
+                    RegistrationResult.CONFIRMED, RegistrationResult.VERIFICATION_REQUIRED):
                 self._save_details(
                     registration, current, user, user_detail, registration_detail, request_detail, acting_user,
                     transition)
@@ -577,7 +602,7 @@ class RegistrationService:
 
     def staff_register(self, user_detail: UserDetail, registration_detail: RegistrationDetail,
                        event: Event, staff_user: User) -> StaffAddition | None:
-        user = self.user_service.find_by_email_or_create(user_detail, update_existing=True)
+        user = self.user_service.find_by_email_or_create(user_detail)
 
         with transaction.atomic():
             current = Event.objects.select_for_update().get(pk=event.pk)
@@ -598,6 +623,7 @@ class RegistrationService:
             registration = self._choose_registration(active, transition)
             replaced = self._save_details(
                 registration, event, user, user_detail, registration_detail, None, staff_user, transition)
+            self.user_service.update_from_staff(user, user_detail)
 
         logger.info(
             "Staff user %d registered user %d for event %s (id=%d)",
@@ -772,18 +798,9 @@ class RegistrationService:
 
     def _send_withdrawal_email(self, registration: Registration,
                                withdrawn_by_organizer: bool = True) -> None:
-        context = {
-            'base_url': f"https://{settings.WEB_HOST}",
-            'registration': registration,
-            'withdrawn_by_organizer': withdrawn_by_organizer,
-        }
-
-        self.email_service.send_email(
-            template_name='withdrawal',
-            context=context,
-            subject=f"Registration withdrawn for {registration.event.name}",
-            recipient_list=[registration.email],
-        )
+        self._send_email_about_saved_change(
+            registration, 'withdrawal', f"Registration withdrawn for {registration.event.name}",
+            withdrawn_by_organizer=withdrawn_by_organizer)
 
     def is_registration_allowed(self, event: Event) -> tuple[bool, str | None]:
         refusal = find_sign_up_refusal(event)
